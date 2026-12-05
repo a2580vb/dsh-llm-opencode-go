@@ -35,6 +35,8 @@ import {
   fakeEditor,
   fakeSnapshot,
   local,
+  request,
+  response,
 } from './_bridge-harness.mjs'
 import { equal, includes, is, ok } from '../helpers.mjs'
 
@@ -800,6 +802,23 @@ export default {
           is(res.json.error, 'internal')
           is(snapshots, 0)
         }
+      },
+    },
+    {
+      name: 'the web server admission is trusted when it passes a peer',
+      async run() {
+        // A served deployment admits the route before calling the handler and
+        // passes the peer; the bridge must neither re-ask the connection service
+        // nor apply the loopback fence to that request.
+        const { instance } = bridgeUnderTest()
+        const res = response()
+        await instance.handle(
+          request({ headers: { host: 'dsh.example.com', cookie: 'dsh-auth-test' } }),
+          res,
+          { id: 'peer' },
+        )
+        is(res.captured.statusCode, 200)
+        is(res.json.ok, true)
       },
     },
     {
