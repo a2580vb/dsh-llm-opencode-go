@@ -688,6 +688,121 @@ export default {
       },
     },
     {
+      name: 'a current connection service admits a remote authority through `admit`',
+      async run() {
+        // The harness now exposes the admission decision as `admit` instead of
+        // `requestRejection`. A remote authority the service admits must reach
+        // the state endpoint; before this branch existed the loopback fallback
+        // refused every request whose Host was not 127/8.
+        const asked = []
+        const connection = {
+          admit(request) {
+            asked.push(request)
+            return { peer: {} }
+          },
+        }
+        const { instance } = bridgeUnderTest({ connection })
+        const res = await call(instance, {
+          headers: { host: 'dsh.example.com', cookie: 'dsh-auth-test' },
+        })
+
+        is(res.captured.statusCode, 200)
+        is(res.json.ok, true)
+        equal(asked.length, 1)
+        is(asked[0].headers.host, 'dsh.example.com')
+        is(asked[0].url, UI_ROUTES.state)
+      },
+    },
+    {
+      name: 'an `admit` refusal is answered with its status and no body',
+      async run() {
+        const unauthorized = bridgeUnderTest({
+          connection: { admit: () => ({ rejection: 401 }) },
+        }).instance
+        const missing = await call(unauthorized, local())
+        is(missing.captured.statusCode, 401)
+        is(missing.captured.body, undefined)
+
+        const forbidden = bridgeUnderTest({
+          connection: { admit: () => ({ rejection: 403 }) },
+        }).instance
+        const remote = await call(forbidden, { headers: { host: 'dsh.example.com' } })
+        is(remote.captured.statusCode, 403)
+        is(remote.captured.body, undefined)
+      },
+    },
+    {
+      name: 'the older `requestRejection` call keeps precedence over `admit`',
+      async run() {
+        const calls = []
+        const connection = {
+          requestRejection() {
+            calls.push('requestRejection')
+            return 401
+          },
+          admit() {
+            calls.push('admit')
+            return { peer: {} }
+          },
+        }
+        const { instance } = bridgeUnderTest({ connection })
+        const res = await call(instance, local())
+
+        is(res.captured.statusCode, 401)
+        equal(calls, ['requestRejection'])
+      },
+    },
+    {
+      name: 'an `admit` that throws fails closed before any endpoint runs',
+      async run() {
+        const canary = 'admit exploded: cookie=sk-do-not-echo'
+        let snapshots = 0
+        const { instance } = bridgeUnderTest({
+          connection: {
+            admit() {
+              throw new Error(canary)
+            },
+          },
+          snapshot: async () => {
+            snapshots += 1
+            return fakeSnapshot()
+          },
+        })
+        const res = await call(instance, local())
+
+        is(res.captured.statusCode, 500)
+        is(res.json.ok, false)
+        is(res.json.error, 'internal')
+        is(res.json.message, undefined, 'the admission failure is not echoed to the caller')
+        ok(!String(res.captured.body).includes(canary), 'the admission failure stays out of the response')
+        is(snapshots, 0, 'no endpoint ran behind a failing admission')
+      },
+    },
+    {
+      name: 'a connection service that answers no usable admission fails closed',
+      async run() {
+        // `admit` is a synchronous union of `{ peer }` and `{ rejection }`.
+        // Anything else must not be read as consent: a missing decision, an
+        // unknown status, or a promise from a future async API becomes a 500.
+        const answers = [null, {}, { rejection: 418 }, Promise.resolve({ peer: {} })]
+        for (const answer of answers) {
+          let snapshots = 0
+          const { instance } = bridgeUnderTest({
+            connection: { admit: () => answer },
+            snapshot: async () => {
+              snapshots += 1
+              return fakeSnapshot()
+            },
+          })
+          const res = await call(instance, local())
+
+          is(res.captured.statusCode, 500)
+          is(res.json.error, 'internal')
+          is(snapshots, 0)
+        }
+      },
+    },
+    {
       name: 'the loopback predicate matches the harness rule',
       run() {
         is(isLoopbackHostname('localhost'), true)
