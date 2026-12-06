@@ -529,7 +529,7 @@ export default {
     {
       name: 'the counters survive a reload through the file',
       async run() {
-        const { store, directory } = await storeUnderTest()
+        const { store, clock, directory } = await storeUnderTest()
         store.record(call('glm-5.3', { inputTokens: 10, outputTokens: 4 }))
         is(await store.flush(), true, 'the file was written')
 
@@ -548,7 +548,7 @@ export default {
     {
       name: 'nothing changed means no write, and a write clears the pending one',
       async run() {
-        const { store, directory } = await storeUnderTest()
+        const { store, clock, directory } = await storeUnderTest()
         is(await store.flush(), false, 'an untouched store writes nothing')
         store.record(call('glm-5.3', { inputTokens: 1 }))
         is(await store.flush(), true)
@@ -884,6 +884,73 @@ export default {
           ['__proto__', 'constructor', 'glm-5.3', 'shadow-day', 'toString'])
 
         assertObjectSurfaceIntact(surface)
+      },
+    },
+    {
+      name: 'a gateway call and a harness call are one total with two sources',
+      async run() {
+        const { store, clock, directory } = await storeUnderTest()
+        store.record({ model: 'glm-5.3', ok: true, usage: { inputTokens: 10, outputTokens: 5 }, source: 'gateway' })
+        store.record(call('glm-5.3', { inputTokens: 2, outputTokens: 1 }))
+        const summary = await store.summary({ days: 1 })
+        is(summary.totals.requests, 2)
+        is(summary.totals.inputTokens, 12)
+        is(summary.sources.dsh.requests, 1)
+        is(summary.sources.gateway.requests, 1)
+        is(summary.sources.gateway.inputTokens, 10)
+        is(summary.sources.dsh.inputTokens, 2)
+        is(summary.models[0].sources.gateway.requests, 1)
+        is(summary.days[0].sources.gateway.requests, 1)
+        is(summary.sources.dsh.requests + summary.sources.gateway.requests, summary.totals.requests)
+
+        is(await store.flush(), true)
+        const raw = JSON.parse(await readFile(join(directory, 'usage.json'), 'utf8'))
+        const row = raw.days[dayKey(clock.value)]['glm-5.3']
+        is(row.requests, 2, 'the flat row is still the total')
+        is(row.sources.dsh.requests, 1)
+        is(row.sources.gateway.requests, 1)
+      },
+    },
+    {
+      name: 'a file written before the source split counts as harness calls',
+      async run() {
+        const { store, clock, directory } = await storeUnderTest()
+        const day = dayKey(clock.value)
+        const path = join(directory, 'usage.json')
+        await writeFile(path, JSON.stringify({
+          version: 1,
+          updatedAt: 0,
+          days: {
+            [day]: {
+              'glm-5.3': {
+                requests: 3,
+                failures: 0,
+                inputTokens: 30,
+                outputTokens: 3,
+                totalTokens: 33,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                cacheReported: 0,
+              },
+            },
+          },
+        }), 'utf8')
+        store.record({ model: 'glm-5.3', ok: true, usage: { inputTokens: 2, outputTokens: 1 }, source: 'gateway' })
+        const summary = await store.summary({ days: 1 })
+        is(summary.totals.requests, 4)
+        is(summary.sources.dsh.requests, 3, 'the old row is a harness history')
+        is(summary.sources.gateway.requests, 1)
+      },
+    },
+    {
+      name: 'a source this build does not know is counted rather than thrown away',
+      async run() {
+        const { store } = await storeUnderTest()
+        store.record({ model: 'glm-5.3', ok: true, usage: { inputTokens: 1 }, source: 'a-future-source' })
+        const summary = await store.summary({ days: 1 })
+        is(summary.totals.requests, 1)
+        is(summary.sources.dsh.requests, 1)
+        is(summary.sources.gateway.requests, 0)
       },
     },
   ],
