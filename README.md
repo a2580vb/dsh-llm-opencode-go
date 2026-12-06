@@ -35,6 +35,7 @@ A DeepSeek Harness (DSH) plugin that serves **OpenCode Go** (`https://opencode.a
 - **Failures.** HTTP status and transport failures map to stable, provider-neutral codes (`AUTH`, `RATE_LIMIT`, `QUOTA`, `CONTEXT_WINDOW_EXCEEDED`, `MODEL_DEPRECATED`, `MODEL_UNAVAILABLE`, …).
 - **Configuration page.** One page in the web client, registered both in Settings' own navigation and on the sidebar Plugins page's row. It edits the API key, the credential reference, model visibility (retired rows included), model variants, the quota-refresh intervals and the transport/retry settings; it can re-read `GET /models` and shows what this route spent.
 - **Usage surfaces.** A quota capsule at the sidebar's foot, a usage panel opened from it or with `Ctrl/Cmd+U`, and a tab under Settings → Built-in plugins.
+- **Local model gateway.** An opt-in HTTP listener for programs on this machine (or one interface you name): the three native protocols, `/v1/models` from the same catalog, variants by alias, and a gateway token whose plaintext is shown once. Gateway calls are counted in the local usage table under a separate `gateway` source.
 
 ## Quick start
 
@@ -61,6 +62,10 @@ Open the model picker and choose a model under the **OpenCode Go** route. The fi
 ![The model picker, with the OpenCode Go group expanded](https://raw.githubusercontent.com/a2580vb/dsh-llm-opencode-go/main/assets/screenshot-4-models.png)
 
 *The model picker under the OpenCode Go group.*
+
+### 4. Optionally serve a local endpoint
+
+Turn on **Local gateway** on the configuration page and generate a token. An OpenAI-compatible client then uses `http://127.0.0.1:8787/v1`, and an Anthropic client uses `http://127.0.0.1:8787`; both send the token as `Authorization: Bearer …` or `x-api-key: …`. The gateway is off by default, binds loopback by default, and stores only the token's SHA-256 verifier. See [Local gateway](docs/gateway.md).
 
 ## Configuration
 

@@ -35,6 +35,7 @@
 - **失败。** HTTP 状态与传输失败映射为稳定的、与 provider 无关的错误码（`AUTH`、`RATE_LIMIT`、`QUOTA`、`CONTEXT_WINDOW_EXCEEDED`、`MODEL_DEPRECATED`、`MODEL_UNAVAILABLE` 等）。
 - **配置页。** Web 客户端里的一页，同时注册在设置导航与侧边栏 Plugins 页的本插件行上。它编辑 API 密钥、凭据引用、模型可见性（含已失效行）、模型变体、额度刷新间隔与传输/重试设置；可以重新读取 `GET /models`，并显示这条路由花掉了多少。
 - **用量入口。** 侧边栏底部的额度胶囊、从胶囊或 `Ctrl/Cmd+U` 打开的用量面板，以及设置 → 内置插件里的一个页签。
+- **本地模型网关。** 一个可选的 HTTP 监听，供本机程序（或你指定的一张网卡）用三种原生协议调用模型；`/v1/models` 读同一份目录，变体按别名解析，网关 token 的明文只显示一次。网关调用在本地用量表里按 `gateway` 来源单独计数。
 
 ## 快速开始
 
@@ -61,6 +62,10 @@ dsh-llm-opencode-go: provider "opencode-go" ready at https://opencode.ai/inferen
 ![模型选择器，OpenCode Go 分组已展开](https://raw.githubusercontent.com/a2580vb/dsh-llm-opencode-go/main/assets/screenshot-4-models.png)
 
 *OpenCode Go 分组下的模型选择器。*
+
+### 4. 可选：提供本地接口
+
+在配置页打开 **本地网关** 并生成一个 token。OpenAI 兼容客户端使用 `http://127.0.0.1:8787/v1`，Anthropic 客户端使用 `http://127.0.0.1:8787`；两者都把 token 放在 `Authorization: Bearer …` 或 `x-api-key: …` 里。网关默认关闭、默认只绑回环，并且只保存 token 的 SHA-256 校验值。见[本地网关](docs/gateway.zh-CN.md)。
 
 ## 配置
 
