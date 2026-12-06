@@ -15,6 +15,7 @@ import { DEFAULT_BASE_URL, LEGACY_BASE_URL, Config, resolveConfig } from '../../
 import { DiagnosticsLog } from '../../lib/diagnostics/log.js'
 import { LlmError } from '../../lib/error/errors.js'
 import { OpenCodeGoAdapter, apply, runHealthCheck } from '../../lib/index.js'
+import { verifierFor } from '../../lib/gateway/token.js'
 import { ModelCache } from '../../lib/model/cache.js'
 import { UsageStore } from '../../lib/usage/store.js'
 import { equal, is, ok } from '../helpers.mjs'
@@ -318,6 +319,61 @@ export default {
         is(state.registered.length, 1)
         for (const dispose of state.disposers) dispose()
         is(state.registered.length, 0, 'the route was released')
+      },
+    },
+    {
+      name: 'enabling the gateway starts a listener the plugin owns, and unload closes it',
+      async run() {
+        const { ctx, state } = fakeContext()
+        const token = 'apply-gateway-token-123456'
+        const store = new Map([
+          ['DSH_TEST_GATEWAY_TOKEN', verifierFor(token)],
+          ['DSH_TEST_API_KEY', 'sk-test'],
+        ])
+        state.services.set('credentials', {
+          async resolve(reference) {
+            const value = store.get(reference)
+            return value === undefined ? undefined : { value, source: 'store' }
+          },
+          async describe(reference) {
+            const configured = store.has(reference)
+            return { configured, source: configured ? 'store' : undefined, writable: true }
+          },
+          async set(reference, value) {
+            store.set(reference, value)
+          },
+          async unset(reference) {
+            store.delete(reference)
+          },
+        })
+        apply(ctx, {
+          gatewayEnabled: true,
+          gatewayPort: 0,
+          gatewayTokenEnv: 'DSH_TEST_GATEWAY_TOKEN',
+          apiKeyEnv: 'DSH_TEST_API_KEY',
+          modelSource: 'config',
+          models: [],
+          usagePath: scratch.path('gateway-usage'),
+          modelsCachePath: scratch.path('gateway-models'),
+        })
+        const line = await waitForLogLine(state.logs, 'local gateway listening')
+        ok(line !== undefined, 'the listener reported its address')
+        const url = `http://${String(line.args[1])}:${String(line.args[2])}`
+        const answer = await fetch(`${url}/v1/models`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+        is(answer.status, 200)
+        equal((await answer.json()).data, [], 'the configured catalog is what the gateway lists')
+
+        for (const dispose of state.disposers) await dispose()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        let closed = false
+        try {
+          await fetch(`${url}/v1/models`, { headers: { authorization: `Bearer ${token}` } })
+        } catch {
+          closed = true
+        }
+        ok(closed, 'the listener is gone after the plugin unloads')
       },
     },
     {
