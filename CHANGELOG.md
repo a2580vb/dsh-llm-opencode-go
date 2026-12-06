@@ -4,6 +4,13 @@
 
 Every released version has a section here, and that section is what its GitHub release page carries. The newest release comes first.
 
+## 0.3.2 — 2026-12-06
+
+### Fixed
+
+- **The settings page, model list and usage panel work again through a reverse proxy or another host.** The page's request path now relies on the admission the web server already made and passed to it, instead of asking the connection service a second time; a request that arrives without that admission still falls back to the local fence. Direct calls and older harnesses keep their existing behaviour.
+- 604 offline checks, up from 598.
+
 ## 0.3.1 — 2026-11-24
 
 ### Fixed
