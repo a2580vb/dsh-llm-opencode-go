@@ -24,6 +24,7 @@ import {
   validateFieldValue,
 } from '../../lib/ui/bridge.js'
 import { Config, DEFAULT_RETRY_POLICY, resolveConfig } from '../../lib/config.js'
+import { verifierFor, verifyToken } from '../../lib/gateway/token.js'
 import { ENDPOINT_NOTICE_ID } from '../../lib/notice/install.js'
 import { UsageStore, dayKey } from '../../lib/usage/store.js'
 import { fenceRejection, isLoopbackHostname } from '../../lib/ui/http.js'
@@ -43,6 +44,25 @@ import { equal, includes, is, ok } from '../helpers.mjs'
 // The harness's timer ceiling (2^31 - 1 ms), which a retry delay may equal but
 // must not exceed: `setTimeout` overflows above it and fires immediately.
 const MAX_DELAY_MS = 2_147_483_647
+
+/** A local gateway stand-in: the bridge only needs its description. */
+function fakeGateway(token = { configured: true, mode: 'verifier' }) {
+  return {
+    describe: async () => ({
+      enabled: true,
+      state: 'listening',
+      listening: true,
+      host: '127.0.0.1',
+      port: 8787,
+      url: 'http://127.0.0.1:8787',
+      error: undefined,
+      token,
+    }),
+    status: () => ({ enabled: true, state: 'listening' }),
+    start() {},
+    stop: async () => {},
+  }
+}
 
 /**
  * A notice stand-in: the bridge reads only `current` and `dismiss`.
@@ -93,6 +113,9 @@ export default {
           'usageNumberFormat',
           'showQuotaCapsule',
           'showRetiredModels',
+          'gatewayEnabled',
+          'gatewayHost',
+          'gatewayPort',
         ])
       },
     },
@@ -221,6 +244,9 @@ export default {
           'usageNumberFormat',
           'showQuotaCapsule',
           'showRetiredModels',
+          'gatewayEnabled',
+          'gatewayHost',
+          'gatewayPort',
         ])
         is(res.json.config.values.apiKeyEnv, 'OC_KEY')
         equal(res.json.config.values.hiddenModels, ['space-bunny-free'])
@@ -1832,6 +1858,137 @@ export default {
         equal(findEntry([row('opencode-go', 'dsh-llm-opencode-go'), own], 'opencode-go', own), own)
         // A flat entry — the shape no Loader produces — is not mistaken for one.
         is(findEntry([{ id: 'opencode-go', name: 'dsh-llm-opencode-go' }], 'opencode-go'), undefined)
+      },
+    },
+    {
+      name: 'state carries the gateway facts, and a Host without one says null',
+      async run() {
+        const withGateway = bridgeUnderTest({ gateway: fakeGateway() })
+        const answer = await call(withGateway.instance, local())
+        is(answer.json.gateway.state, 'listening')
+        is(answer.json.gateway.token.mode, 'verifier')
+        const without = bridgeUnderTest()
+        is((await call(without.instance, local())).json.gateway, null)
+      },
+    },
+    {
+      name: 'a generated gateway token is returned once and only a verifier is stored',
+      async run() {
+        const credentials = fakeCredentials()
+        const { instance, logs } = bridgeUnderTest({ credentials, gateway: fakeGateway() })
+        const answer = await call(instance, local({
+          method: 'POST',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+          body: { generate: true },
+        }))
+        is(answer.captured.statusCode, 200)
+        const token = answer.json.token
+        ok(typeof token === 'string' && token.length >= 16)
+        const stored = credentials.stored.get('OPENCODE_GO_GATEWAY_TOKEN')
+        ok(stored.startsWith('sha256:'), 'the store holds a verifier')
+        ok(!stored.includes(token), 'the store does not hold the token')
+        ok(verifyToken(token, stored), 'the returned token verifies against the store')
+        const later = await call(instance, local())
+        ok(!JSON.stringify(later.json).includes(token), 'state never echoes the token')
+        ok(!logs.join(' ').includes(token), 'the token is not logged')
+      },
+    },
+    {
+      name: 'a typed gateway token is hashed, not echoed',
+      async run() {
+        const credentials = fakeCredentials()
+        const { instance } = bridgeUnderTest({ credentials, gateway: fakeGateway() })
+        const token = 'typed-gateway-token-1234'
+        const answer = await call(instance, local({
+          method: 'POST',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+          body: { value: token },
+        }))
+        is(answer.captured.statusCode, 200)
+        is(answer.json.token, undefined, 'only a generated token is returned')
+        ok(verifyToken(token, credentials.stored.get('OPENCODE_GO_GATEWAY_TOKEN')))
+      },
+    },
+    {
+      name: 'a short or non-header gateway token is refused before the store',
+      async run() {
+        const credentials = fakeCredentials()
+        const { instance } = bridgeUnderTest({ credentials, gateway: fakeGateway() })
+        const answer = await call(instance, local({
+          method: 'POST',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+          body: { value: 'short' },
+        }))
+        is(answer.captured.statusCode, 400)
+        is(answer.json.error, 'invalid-gateway-token')
+        is(credentials.stored.size, 0)
+      },
+    },
+    {
+      name: 'clearing the gateway token removes the stored verifier',
+      async run() {
+        const credentials = fakeCredentials({
+          OPENCODE_GO_GATEWAY_TOKEN: verifierFor('gateway-token-that-was-cleared'),
+        })
+        const { instance } = bridgeUnderTest({ credentials, gateway: fakeGateway() })
+        const answer = await call(instance, local({
+          method: 'DELETE',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+        }))
+        is(answer.captured.statusCode, 200)
+        is(credentials.stored.has('OPENCODE_GO_GATEWAY_TOKEN'), false)
+      },
+    },
+    {
+      name: 'a deployment without a credential store refuses to generate a gateway token',
+      async run() {
+        const { instance } = bridgeUnderTest({ credentials: undefined, gateway: fakeGateway() })
+        const answer = await call(instance, local({
+          method: 'POST',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+          body: { generate: true },
+        }))
+        is(answer.captured.statusCode, 503)
+        is(answer.json.error, 'no-credential-service')
+      },
+    },
+    {
+      name: 'a token the launching environment supplies is refused by name instead of shadowed',
+      async run() {
+        const credentials = fakeCredentials()
+        const { instance } = bridgeUnderTest({
+          credentials,
+          gateway: fakeGateway({ blockedBy: 'launching-environment' }),
+        })
+        const answer = await call(instance, local({
+          method: 'POST',
+          url: UI_ROUTES.gatewayToken,
+          headers: { host: '127.0.0.1:1' },
+          body: { generate: true },
+        }))
+        is(answer.captured.statusCode, 409)
+        is(answer.json.error, 'gateway-token-shadowed')
+        is(credentials.stored.size, 0)
+      },
+    },
+    {
+      name: 'the gateway fields are validated by the same rules the schema uses',
+      run() {
+        is(validateFieldValue('gatewayHost', '127.0.0.1'), undefined)
+        includes(validateFieldValue('gatewayHost', '0.0.0.0'), 'one interface')
+        includes(validateFieldValue('gatewayHost', 'localhost'), 'concrete')
+        is(validateFieldValue('gatewayPort', 8787), undefined)
+        is(validateFieldValue('gatewayPort', 0), undefined, '0 asks the OS for a free port')
+        includes(validateFieldValue('gatewayPort', -1), 'gatewayPort')
+        is(validateFieldValue('gatewayEnabled', true), undefined)
+        includes(validateFieldValue('gatewayEnabled', 'yes'), 'true or false')
+        is(validateFieldValue('gatewayTokenEnv', 'MY_TOKEN'), undefined)
+        includes(validateFieldValue('gatewayTokenEnv', 'not a name'), 'credential reference')
       },
     },
   ],

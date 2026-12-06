@@ -42,6 +42,14 @@ Every key is optional. Run `dsh --profile <name> --dump-config` for the composed
 | `modelVariants` | `[]` | Named presets of one model, each offered as its own `<model>@<name>` entry |
 | `healthCheck` | `off` | `startup` logs a three-step report — credential, models, catalog — and the models step names the catalog's source (see [Fetching the model list](#fetching-the-model-list)) |
 | `retryPolicy` | normal, 5 retries | Provider-owned policy the retry executor applies |
+| `gatewayEnabled` | `false` | Starts the local model gateway. Off means no listener, no request buffer, and no timer |
+| `gatewayHost` | `127.0.0.1` | The one interface the gateway binds: a concrete IPv4 or IPv6 literal, never `0.0.0.0` or `::` |
+| `gatewayPort` | `8787` | The port clients use; `0` asks the OS for a free one and the page reports it |
+| `gatewayTokenEnv` | `OPENCODE_GO_GATEWAY_TOKEN` | Credential reference holding the token **verifier**; the plugin never stores the token itself |
+| `gatewayMaxBodyBytes` | `33554432` | Largest accepted gateway request body |
+| `gatewayMaxConcurrent` | `8` | Most model calls the gateway keeps in flight |
+| `gatewayExposeVariants` | `true` | Offer `<model>@<variant>` entries in the gateway's model list |
+| `gatewayRecordUsage` | `true` | Count gateway calls in the local table, under the `gateway` source |
 
 ## Endpoint layout
 
@@ -104,6 +112,7 @@ The plugin ships a page in the Harness web client. It opens from two places, bot
 | **Transport and retries** | One switch for `freshConnectionOnLargeBody` — a request body of 256 KiB or more asks for its own connection — plus the two deadlines (`timeoutMs`, `streamIdleTimeoutMs`) and the retry policy's limit and delays (`retryPolicy`). The switch applies when toggled; each number applies when its field is left. The deadlines are typed in seconds and written in milliseconds, and the whole policy is written back, so fields the page does not edit keep their values. A hand-written policy is held to the same rules as one saved here: an out-of-range number, or a first delay above the longest, is refused by name. |
 | **Fetch available models** | Re-reads `GET /models` on demand and reports what appeared and what went away. |
 | **Usage and history** | Two things side by side: the service's own metered quota for the subscription, and the calls and tokens this plugin counted itself, per model and per day. This is the same block the panel under [fast entries](#fast-entries) carries. |
+| **Local gateway** | One switch for `gatewayEnabled`, the bind address and port (`gatewayHost`, `gatewayPort`), and the access token. The token is generated or pasted here; a generated one is shown once, and the card reports whether the stored value is a verifier or a plaintext value from the launching environment. |
 
 Writing an ordinary config field reloads that plugin row — the Loader reconciles it through the profile patch — after which the page re-reads what the Host reports, and says so when the read back fails. The page stages edits in one of two ways: a scalar field saves when it loses focus (or on Enter), while the key and the Models card keep a draft and commit it with their single **Save** (the Models save sends `hiddenModels` and `modelVariants` in one change). The key is the exception: it goes to the credential store and applies to the next request.
 
@@ -136,6 +145,7 @@ The page is a separate artifact from the Host half, and the two agree on one fla
 | `/opencode-go/subscription` | `GET` | the subscription's own quota, read from the service; `?refresh=1` bypasses the cache |
 | `/opencode-go/activity` | `GET` | whether this route spent anything since that quota answer was read — answered from memory, never from the service |
 | `/opencode-go/notice` | `POST` | records that a reader closed an upgrade notice, so it stays closed for this install |
+| `/opencode-go/gateway/token` | `POST` | generates (`{generate:true}`) or stores (`{value}`) a gateway token; only a generated token is returned, once; `DELETE` clears the verifier |
 
 How the surface is guarded:
 
@@ -144,6 +154,27 @@ How the surface is guarded:
 - **A wrong method answers `405` with `Allow`**, an unknown path under the prefix answers `404`, and a body over 64 KiB answers `413` — the page can always tell a refusal it caused from a fault.
 
 The page is served only by a deployment that mounts a `webServer`; without one the plugin is complete and this whole surface is absent.
+
+## Local gateway
+
+`gatewayEnabled` starts a small HTTP listener owned by this plugin, for programs on this machine that speak one of the three native wire protocols. It is off by default and binds `127.0.0.1`; `gatewayHost` accepts one concrete interface address (a LAN address is allowed, but that network can then reach a port that spends this account's quota), and `0.0.0.0`/`::` are refused. When the switch is off, the plugin creates no listener and keeps no request buffer.
+
+| Endpoint | What it answers |
+|---|---|
+| `POST /v1/chat/completions` | the Chat Completions endpoint derived from `baseURL` |
+| `POST /v1/responses` | the Responses endpoint |
+| `POST /v1/messages` | the Messages endpoint |
+| `GET /v1/models` | the catalog this plugin already built |
+
+The client authenticates with the gateway token as `Authorization: Bearer <token>` or `x-api-key: <token>`. The token is generated on the configuration page (or supplied by the launching environment); the plugin stores only its SHA-256 verifier, and a generated token is shown exactly once. A gateway with no token listens but answers `503` to every call.
+
+The forwarder stays native: messages, tools, reasoning, images and tool results cross unchanged, and an upstream status or body is passed back as it arrived. The only request edits are the variant alias (`<model>@<variant>` becomes the base id, with the variant's effort injected when the client did not state one) and, for Chat Completions streams with `gatewayRecordUsage`, `stream_options.include_usage`. There is no protocol fallback and no retry: the path the client chose is the protocol it gets.
+
+`/v1/models` uses the same catalog the model picker has. Hidden models stay out; variants are listed unless `gatewayExposeVariants` is false. Rows carry `limit`, `capabilities.reasoning`, and the discovery `api` keys, so another DSH instance can point its `baseURL` at `http://127.0.0.1:8787/v1` with `modelSource: discover`.
+
+Gateway calls are counted in the same local usage table under the `gateway` source; the usage surfaces show a **By source** split beside the totals. The call is attributed to the id the client asked for, so a variant keeps its own row. A call the client abandons is not counted; an upstream refusal is counted as a failure.
+
+A browser is not a client of this surface: any request carrying `Origin` is refused, CORS is not offered, and a loopback bind admits only a loopback authority. The gateway carries model calls only; it does not expose the Harness GUI, sessions, files, or tool execution.
 
 ## Fetching the model list
 

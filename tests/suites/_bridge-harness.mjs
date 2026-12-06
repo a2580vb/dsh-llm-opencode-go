@@ -202,6 +202,7 @@ export function bridgeUnderTest(overrides = {}) {
   const logs = []
   const instance = createBridge({
     config: () => config,
+    gateway: () => ('gateway' in overrides ? overrides.gateway : undefined),
     credentials: () => credentials,
     configEditor: () => configEditor,
     connection: () => connection,

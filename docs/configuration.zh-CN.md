@@ -42,6 +42,14 @@
 | `modelVariants` | `[]` | 某个模型的命名预设，各自以 `<模型>@<名字>` 作为独立条目出现 |
 | `healthCheck` | `off` | `startup` 会记录一份三步报告——凭据、模型、目录——其中模型一步会点名目录的来源（见[获取模型列表](#获取模型列表)） |
 | `retryPolicy` | normal，5 次重试 | 由重试执行器采用的 provider 自有策略 |
+| `gatewayEnabled` | `false` | 启动本地模型网关。关闭时不创建监听、不保留请求缓冲、也不启动定时器 |
+| `gatewayHost` | `127.0.0.1` | 网关绑定的那一张网卡的地址：具体的 IPv4/IPv6 字面量，绝不接受 `0.0.0.0` 或 `::` |
+| `gatewayPort` | `8787` | 客户端使用的端口；`0` 表示由系统分配，页面会报告实际值 |
+| `gatewayTokenEnv` | `OPENCODE_GO_GATEWAY_TOKEN` | 保存 token **校验值**的凭据引用；插件从不保存 token 本身 |
+| `gatewayMaxBodyBytes` | `33554432` | 网关接受的最大请求体 |
+| `gatewayMaxConcurrent` | `8` | 网关同时进行的模型调用上限 |
+| `gatewayExposeVariants` | `true` | 网关的模型列表是否提供 `<模型>@<变体>` 条目 |
+| `gatewayRecordUsage` | `true` | 把网关调用按 `gateway` 来源计入本地用量表 |
 
 ## 端点布局
 
@@ -104,6 +112,7 @@
 | **传输与重试** | 一个 `freshConnectionOnLargeBody` 开关（请求体 ≥ 256 KiB 时要求自己的连接），加上两个超时（`timeoutMs`、`streamIdleTimeoutMs`）与重试策略的次数和延迟（`retryPolicy`）。开关一拨动就生效，数字在离开字段时生效。超时按秒输入、按毫秒写入；整份策略会原样写回，页面不编辑的字段不会丢。手写策略与这里保存的策略适用同一套校验：越界的数字、或首次延迟大于最长延迟，都会被点名拒绝。 |
 | **获取可用模型** | 按需重新读取 `GET /models`，并报告新增与消失的模型。 |
 | **用量与历史** | 并排两件事：服务端为该订阅计量的额度，以及本插件自己记录的调用与 token（按模型、按天）。这一块与[快速入口](#快速入口)里的面板内容相同。 |
+| **本地网关** | 一个 `gatewayEnabled` 开关、监听地址与端口（`gatewayHost`、`gatewayPort`）以及访问令牌。令牌在这里生成或粘贴；生成的令牌只显示一次，卡片会说明保存的是校验值还是启动环境提供的明文。 |
 
 写一个普通配置字段会重载该插件行——Loader 会通过 profile patch 完成一次 reconcile——页面随后重新读取 Host 报告的现状，读不回来时它会直说。页面按改动的性质分两种提交方式：普通标量字段在失去焦点（或按 Enter）时保存；密钥与模型卡片先保留草稿，由各自的**保存**一次性写入（模型卡片的一次保存会把 `hiddenModels` 与 `modelVariants` 一起写进同一份配置变更）。密钥是例外：它写进凭据存储，下一次请求就生效。
 
@@ -136,6 +145,7 @@
 | `/opencode-go/subscription` | `GET` | 从服务读取的订阅额度；`?refresh=1` 绕过缓存 |
 | `/opencode-go/activity` | `GET` | 读那份额度答案之后这条路由是否又花过钱——只在内存里判断，绝不访问服务 |
 | `/opencode-go/notice` | `POST` | 记下读者关掉了某条升级提示，之后这份安装不再显示它 |
+| `/opencode-go/gateway/token` | `POST` | 生成（`{generate:true}`）或保存（`{value}`）网关 token；只有生成的 token 会被返回一次；`DELETE` 清除校验值 |
 
 访问规则：
 
@@ -144,6 +154,27 @@
 - **方法不对返回 `405` 并带 `Allow`**，前缀下的未知路径返回 `404`，超过 64 KiB 的请求体返回 `413` ——页面因此总能区分「自己造成的拒绝」和「别的故障」。
 
 这一页只有挂载了 `webServer` 的部署才会提供；没有 Web 客户端时插件依然完整，这整套表面不存在。
+
+## 本地网关
+
+`gatewayEnabled` 会启动一个由本插件拥有的小型 HTTP 监听，供本机程序用三种原生线协议之一调用模型。它默认关闭，且默认绑定 `127.0.0.1`；`gatewayHost` 接受一张具体网卡的地址（可以填局域网地址，但那个网络从此能访问一个会花这份账户额度的端口），`0.0.0.0`/`::` 一律拒绝。开关关闭时插件不创建监听，也不保留请求缓冲。
+
+| Endpoint | 它回答什么 |
+|---|---|
+| `POST /v1/chat/completions` | 由 `baseURL` 推导出的 Chat Completions 端点 |
+| `POST /v1/responses` | Responses 端点 |
+| `POST /v1/messages` | Messages 端点 |
+| `GET /v1/models` | 本插件已经建好的目录 |
+
+客户端用网关 token 认证：`Authorization: Bearer <token>` 或 `x-api-key: <token>`。token 在配置页生成（或由启动环境提供）；插件只保存它的 SHA-256 校验值，生成的 token 只显示一次。没有配置 token 的网关仍然监听，但所有调用都回答 `503`。
+
+转发保持原生：消息、工具、思考、图片与工具结果原样通过，上游的状态码与响应体也原样回传。请求上只改两处：变体别名（`<模型>@<变体>` 换回基础 id，客户端没显式给 effort 时注入变体的 effort），以及在 `gatewayRecordUsage` 打开时给 Chat Completions 流加 `stream_options.include_usage`。没有协议 fallback，也没有重试：客户端选哪条路径，就用哪种协议。
+
+`/v1/models` 与模型选择器读同一份目录。隐藏模型不出现；除非 `gatewayExposeVariants` 为假，变体会列出。行里带 `limit`、`capabilities.reasoning` 和发现用的 `api` 键，所以另一个 DSH 实例可以把 `baseURL` 指向 `http://127.0.0.1:8787/v1`，并用 `modelSource: discover`。
+
+网关调用计入同一张本地用量表，来源记为 `gateway`；用量界面在合计旁显示 **按来源** 的一张表。调用按客户端请求的 id 记账，所以变体保留自己的行。客户端主动放弃的调用不计数；上游拒绝计入失败。
+
+浏览器不是这个表面的客户端：带 `Origin` 的请求一律拒绝，不提供 CORS，回环绑定只接受回环 authority。网关只承载模型调用，不暴露 Harness 的 GUI、会话、文件或工具执行。
 
 ## 获取模型列表
 

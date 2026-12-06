@@ -421,7 +421,7 @@ export default {
         // renamed route would be described as working while answering 404.
         for (const file of ['docs/configuration.md', 'docs/configuration.zh-CN.md']) {
           const text = readFileSync(join(ROOT, file), 'utf8')
-          const documented = [...new Set([...text.matchAll(/\/opencode-go\/[a-z]+/g)].map((match) => match[0]))].sort()
+          const documented = [...new Set([...text.matchAll(/\/opencode-go\/[a-z/-]+/g)].map((match) => match[0]))].sort()
           equal(documented, Object.values(UI_ROUTES).sort(), `${file} documents every route`)
           for (const route of Object.values(UI_ROUTES)) {
             ok(text.includes(`| \`${route}\` |`), `${file} documents ${route} in a table row`)

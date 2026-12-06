@@ -106,6 +106,26 @@ const SUBSCRIPTION = {
   ],
 }
 
+/** The gateway state a gateway-page case renders. */
+const GATEWAY = {
+  enabled: true,
+  state: 'listening',
+  listening: true,
+  host: '127.0.0.1',
+  port: 8787,
+  url: 'http://127.0.0.1:8787',
+  error: undefined,
+  token: {
+    reference: 'OPENCODE_GO_GATEWAY_TOKEN',
+    configured: false,
+    mode: null,
+    writable: true,
+    removable: false,
+    blockedBy: null,
+    environment: { variable: 'OPENCODE_GO_GATEWAY_TOKEN', present: false, source: null, path: null },
+  },
+}
+
 /**
  * A Host that answers from one table of endpoints, recording every request.
  *
@@ -134,6 +154,20 @@ function host(overrides = {}) {
       return { body: { ok: true, config: { override: {} } }, ...overrides.config }
     }
     if (name === 'opencode-go/credential') return { body: { ok: true }, ...overrides.credential }
+    if (name === 'opencode-go/gateway/token') {
+      const payload = init?.body === undefined ? {} : JSON.parse(init.body)
+      if (init?.method === 'DELETE') {
+        return { body: { ok: true, gateway: GATEWAY }, ...overrides.gatewayToken }
+      }
+      return {
+        body: {
+          ok: true,
+          ...(payload.generate === true ? { token: 'generated-token-once-123456' } : {}),
+          gateway: GATEWAY,
+        },
+        ...overrides.gatewayToken,
+      }
+    }
     if (name === 'opencode-go/notice') {
       return { body: { ok: true, notice: { id: 'endpoints-per-api', show: false } }, ...overrides.notice }
     }
@@ -3313,6 +3347,112 @@ export default {
         const reopenedTree = await reopened.open()
         is(text(reopenedTree).includes('deepseek-v4-flash'), false, 'the choice survives a reopen')
         ok(text(reopenedTree).includes('Show retired models'), 'and the control reflects it')
+      },
+    },
+    {
+      name: 'the gateway card reports its listener and keeps a generated token only until saved',
+      async run() {
+        const state = {
+          ...STATE,
+          gateway: GATEWAY,
+          config: {
+            ...STATE.config,
+            values: {
+              ...STATE.config.values,
+              gatewayEnabled: true,
+              gatewayHost: '127.0.0.1',
+              gatewayPort: 8787,
+            },
+          },
+        }
+        const page = await renderPage({ fetch: host({ state: { body: state } }) })
+        const tree = await page.open()
+        const section = find(tree, (node) => node.type === 'section' && text(node).includes('Local gateway'))
+        ok(section !== undefined, 'the gateway section rendered')
+        ok(text(section).includes('Listening at http://127.0.0.1:8787'), 'the listener is named')
+        ok(text(section).includes('Not configured'), 'an unconfigured token is stated')
+        ok(text(section).includes('http://127.0.0.1:8787/v1'), 'the OpenAI base URL is shown')
+
+        await page.click((node) => node.type === 'button' && text(node).trim() === 'Generate token')
+        const input = find(page.tree(), (node) => node.type === 'input'
+          && node.props['aria-label'] === 'New token (shown once)')
+        ok(input !== undefined, 'the generated token is displayed once')
+        is(input.props.value, 'generated-token-once-123456')
+        const generated = page.calls.filter((call) => call.path === 'opencode-go/gateway/token').at(-1)
+        is(generated.init.method, 'POST')
+        equal(JSON.parse(generated.init.body), { generate: true })
+        for (const read of page.calls.filter((call) => call.path === 'opencode-go/state')) {
+          ok(!JSON.stringify(read).includes('generated-token-once-123456'), 'state never carries the token')
+        }
+
+        await page.click((node) => node.type === 'button' && text(node).trim() === 'I saved it')
+        is(find(page.tree(), (node) => node.type === 'input'
+          && node.props['aria-label'] === 'New token (shown once)'), undefined,
+        'dismissing the one-time row drops the token from the page')
+      },
+    },
+    {
+      name: 'the gateway switch writes the setting the row resolves',
+      async run() {
+        const state = {
+          ...STATE,
+          gateway: GATEWAY,
+          config: {
+            ...STATE.config,
+            values: {
+              ...STATE.config.values,
+              gatewayEnabled: true,
+              gatewayHost: '127.0.0.1',
+              gatewayPort: 8787,
+            },
+          },
+        }
+        const page = await renderPage({ fetch: host({ state: { body: state } }) })
+        const tree = await page.open()
+        const toggle = find(tree, (node) => node.type === 'button'
+          && node.props.role === 'switch'
+          && node.props['aria-label'] === 'Enable the local gateway')
+        ok(toggle !== undefined, 'the gateway switch rendered')
+        is(toggle.props['aria-checked'], true)
+        await page.click((node) => node.type === 'button'
+          && node.props.role === 'switch'
+          && node.props['aria-label'] === 'Enable the local gateway')
+        const write = page.calls.find((call) => call.path === 'opencode-go/config')
+        equal(JSON.parse(write.init.body), { set: { gatewayEnabled: false } })
+      },
+    },
+    {
+      name: 'a Host that predates the gateway says so instead of hiding the switch',
+      async run() {
+        const page = await renderPage({ fetch: host() })
+        const tree = await page.open()
+        const section = find(tree, (node) => node.type === 'section' && text(node).includes('Local gateway'))
+        ok(section !== undefined, 'the gateway section is still drawn')
+        ok(text(section).toLowerCase().includes('running plugin is older'), 'the version mismatch is stated')
+        const toggle = nodes(section).find(({ node }) => node.type === 'button' && node.props.role === 'switch')?.node
+        is(toggle.props.disabled, true, 'the switch cannot be pressed against a Host that does not report it')
+      },
+    },
+    {
+      name: 'the usage table separates gateway calls from harness calls',
+      async run() {
+        const dsh = { ...CACHED, requests: 3, inputTokens: 300, totalTokens: 300 }
+        const gateway = { ...CACHED, requests: 1, inputTokens: 100, outputTokens: 20, totalTokens: 120 }
+        const usage = {
+          body: {
+            ...USAGE,
+            sources: { dsh, gateway },
+          },
+        }
+        const page = await renderPage({ fetch: host({ usage }) })
+        const tree = await page.open()
+        const section = find(tree, (node) => node.type === 'section' && text(node).includes('Usage'))
+        const sourceTable = tables(section).find((table) => rows(table).some((row) => row[0] === 'By source'))
+        ok(sourceTable !== undefined, 'the by-source table rendered')
+        const sourceRows = rows(sourceTable)
+        ok(sourceRows.some((row) => row[0] === 'DSH calls' && row[1] === '3'))
+        ok(sourceRows.some((row) => row[0] === 'Local gateway' && row[1] === '1'))
+        ok(text(section).includes('spend the same subscription'), 'the two sources are explained')
       },
     },
   ],
