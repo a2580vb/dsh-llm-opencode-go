@@ -548,5 +548,76 @@ export default {
         ok(!DEFAULT_RETRY_POLICY.retryableCodes.includes('MALFORMED_RESPONSE'))
       },
     },
+    {
+      name: 'the local gateway is off and loopback by default',
+      run() {
+        const config = resolveConfig(undefined)
+        is(config.gatewayEnabled, false)
+        is(config.gatewayHost, '127.0.0.1')
+        is(config.gatewayPort, 8787)
+        is(config.gatewayTokenEnv, 'OPENCODE_GO_GATEWAY_TOKEN')
+        is(config.gatewayExposeVariants, true)
+        is(config.gatewayRecordUsage, true)
+        is(config.gatewayMaxBodyBytes, 32 * 1024 * 1024)
+        is(config.gatewayMaxConcurrent, 8)
+      },
+    },
+    {
+      name: 'a gateway bind address is one concrete interface, never the wildcard',
+      run: async () => {
+        is(resolveConfig({ gatewayHost: '127.0.0.1' }).gatewayHost, '127.0.0.1')
+        is(resolveConfig({ gatewayHost: '::1' }).gatewayHost, '::1')
+        is(resolveConfig({ gatewayHost: '192.168.1.20' }).gatewayHost, '192.168.1.20')
+        await rejectsWith(
+          Promise.resolve().then(() => resolveConfig({ gatewayHost: '0.0.0.0' })),
+          'one interface',
+        )
+        await rejectsWith(
+          Promise.resolve().then(() => resolveConfig({ gatewayHost: '::' })),
+          'one interface',
+        )
+        await rejectsWith(
+          Promise.resolve().then(() => resolveConfig({ gatewayHost: 'localhost' })),
+          'concrete IPv4 or IPv6',
+        )
+      },
+    },
+    {
+      name: 'a gateway port is a whole number in the TCP range',
+      run: async () => {
+        is(resolveConfig({ gatewayPort: 0 }).gatewayPort, 0)
+        is('issues' in Config['~standard'].validate({ gatewayPort: 0 }), false, '0 is a valid row value')
+        is(resolveConfig({ gatewayPort: 1 }).gatewayPort, 1)
+        is(resolveConfig({ gatewayPort: 65535 }).gatewayPort, 65535)
+        for (const port of [-1, 65536, 1.5, 'abc']) {
+          await rejectsWith(
+            Promise.resolve().then(() => resolveConfig({ gatewayPort: port })),
+            'gatewayPort',
+          )
+        }
+      },
+    },
+    {
+      name: 'the gateway token reference is a credential name, and its budgets are whole numbers',
+      run: async () => {
+        is(resolveConfig({ gatewayTokenEnv: 'MY_GATEWAY_TOKEN' }).gatewayTokenEnv, 'MY_GATEWAY_TOKEN')
+        await rejectsWith(
+          Promise.resolve().then(() => resolveConfig({ gatewayTokenEnv: 'not a name' })),
+          'gatewayTokenEnv',
+        )
+        is(resolveConfig({ gatewayMaxBodyBytes: 1024 }).gatewayMaxBodyBytes, 1024)
+        is(resolveConfig({ gatewayMaxConcurrent: 1 }).gatewayMaxConcurrent, 1)
+        for (const value of [0, -1, 2.5]) {
+          await rejectsWith(
+            Promise.resolve().then(() => resolveConfig({ gatewayMaxBodyBytes: value })),
+            'gatewayMaxBodyBytes',
+          )
+        }
+        await rejectsWith(
+          Promise.resolve().then(() => resolveConfig({ gatewayMaxConcurrent: 65 })),
+          'gatewayMaxConcurrent',
+        )
+      },
+    },
   ],
 }

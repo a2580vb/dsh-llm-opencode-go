@@ -65,6 +65,20 @@
 #   diagnosticsPath    where that log lives
 #                      (default ~/.dsh/logs/opencode-go.jsonl); rotates at 1 MB
 #                      and keeps two predecessors
+#   gatewayEnabled     start the local model gateway (default: false). Off means
+#                      no listener, no request buffer, and no timer
+#   gatewayHost        the one interface the gateway binds (default 127.0.0.1);
+#                      a concrete IPv4/IPv6 literal, never 0.0.0.0 or ::
+#   gatewayPort        the port clients use (default 8787; 0 = OS-assigned)
+#   gatewayTokenEnv    credential reference holding the token VERIFIER, not the
+#                      token; a generated token is shown once and never stored
+#   gatewayMaxBodyBytes / gatewayMaxConcurrent
+#                      the gateway's request body and in-flight budgets
+#   gatewayExposeVariants
+#                      offer <model>@<variant> entries in the gateway's model
+#                      list (default: true)
+#   gatewayRecordUsage count gateway calls in the local usage table under the
+#                      `gateway` source (default: true)
 #   subscriptionCacheSeconds
 #                      how long the page reuses one subscription-quota answer
 #                      before asking GET {baseURL}/usage again (default: 60)
@@ -87,6 +101,11 @@
 # service's own subscription quota and what this route spent. See
 # docs/configuration.md#graphical-configuration. The page needs a web server and
 # is simply absent without one.
+#
+# The page also carries the local gateway card: the switch, the bind address and
+# port, and the access token. The token is generated or pasted there; only its
+# SHA-256 verifier reaches the credential store, and a generated token is
+# displayed once. See docs/configuration.md#local-gateway.
 #
 # Usage has three shallower entries besides that page, all reading the same
 # facts (docs/configuration.md#fast-entries): a quota capsule at the sidebar's
