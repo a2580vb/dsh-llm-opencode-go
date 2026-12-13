@@ -181,9 +181,9 @@ export default {
           is(entry.options.locale, 'opencodeGo')
           is(typeof entry.component, 'function')
         }
-        // The settings tab reuses the same sections rather than re-fetching
-        // them, so it carries a component too.
-        ok(entryFor(state, 'settings.plugins.tab') !== undefined, 'the settings tab is registered')
+        // The Plugins page tab reuses the same sections rather than
+        // re-fetching them, so it carries a component too.
+        ok(entryFor(state, 'plugins.tab') !== undefined, 'the Plugins page tab is registered')
         // The sidebar keeps no row of ours: one number, one door. The panel is
         // reached from the capsule and from the keyboard instead.
         is(entryFor(state, 'sidebar.panellist'), undefined)

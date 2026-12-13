@@ -2219,14 +2219,14 @@ export default {
       },
     },
     {
-      name: 'the panel and the settings tab carry the configuration page\'s usage copy',
+      name: 'the panel and the Plugins page tab carry the configuration page\'s usage copy',
       async run() {
 
         const page = await renderPage({ fetch: host() })
         const flat = (tree) => text(tree).replace(/\s+/g, ' ')
         const config = flat(await page.open())
         const panel = flat(await page.surface('main').open())
-        const tab = flat(await page.surface('settings.plugins.tab').open())
+        const tab = flat(await page.surface('plugins.tab').open())
 
         const shared = [
           'Calls and tokens recorded locally for this route; the provider\'s billing may differ.',
@@ -2235,7 +2235,7 @@ export default {
           'Read at ',
         ]
         for (const sentence of shared) {
-          for (const [where, surface] of [['the configuration page', config], ['the panel', panel], ['the settings tab', tab]]) {
+          for (const [where, surface] of [['the configuration page', config], ['the panel', panel], ['the Plugins page tab', tab]]) {
             ok(surface.includes(sentence), `${where} carries "${sentence.slice(0, 48)}…"`)
           }
         }
@@ -2617,14 +2617,14 @@ export default {
         await page.open()
         const capsule = page.surface('sidebar.footer.action')
         await capsule.open({ wide: true })
-        const tab = page.surface('settings.plugins.tab')
+        const tab = page.surface('plugins.tab')
         await tab.open()
         const panel = page.surface('main')
         await panel.open()
 
         // Every surface starts on the one answer, whichever of them read it.
         equal(bars(page.tree()), [8, 42, 91], 'the configuration page')
-        equal(bars(tab.tree()), [8, 42, 91], 'the settings tab')
+        equal(bars(tab.tree()), [8, 42, 91], 'the Plugins page tab')
         equal(bars(panel.tree()), [8, 42, 91], 'the panel')
         equal(figures(capsule.tree()), ['92%', '58%', '9%'], 'the capsule')
 
@@ -2634,7 +2634,7 @@ export default {
 
         equal(bars(panel.tree()), [30, 50, 60], 'the panel that was asked')
         equal(bars(page.tree()), [30, 50, 60], 'the configuration page')
-        equal(bars(tab.tree()), [30, 50, 60], 'the settings tab')
+        equal(bars(tab.tree()), [30, 50, 60], 'the Plugins page tab')
         equal(figures(capsule.tree()), ['70%', '50%', '40%'], 'and the capsule, without being touched')
 
         // One surface asked the service, once: the re-read is forced, and no
@@ -2701,7 +2701,7 @@ export default {
           },
         })
         const panel = page.surface('main')
-        const tab = page.surface('settings.plugins.tab')
+        const tab = page.surface('plugins.tab')
         await page.open()
         await panel.open()
         await tab.open()
@@ -2727,12 +2727,12 @@ export default {
       name: 'the window a reader opens belongs to the surface, not to the page',
       async run() {
         // A window is a question, not a fact: the reader who opens 30 days on the
-        // panel has asked something the settings tab is not asking, so the two
+        // panel has asked something the Plugins page tab is not asking, so the two
         // tables are different answers rather than two copies of one. Sharing the
         // answer must not flatten that.
         const page = await renderPage({ fetch: host() })
         const panel = page.surface('main')
-        const tab = page.surface('settings.plugins.tab')
+        const tab = page.surface('plugins.tab')
         await page.open()
         await panel.open()
         await tab.open()
@@ -2742,7 +2742,7 @@ export default {
         equal(windowsAsked(page.calls), [7, 7, 7, 30], 'the panel asked for its own window')
         is(choice(panel.tree(), '30 days').props.value, '30')
         // The other two surfaces are still on 7 days, and still say so.
-        for (const [where, tree] of [['the configuration page', page.tree()], ['the settings tab', tab.tree()]]) {
+        for (const [where, tree] of [['the configuration page', page.tree()], ['the Plugins page tab', tab.tree()]]) {
           is(choice(tree, '7 days').props.value, '7', where)
         }
       },
@@ -2766,7 +2766,7 @@ export default {
         })
         const panel = page.surface('main')
         await panel.open()
-        const tab = page.surface('settings.plugins.tab')
+        const tab = page.surface('plugins.tab')
         await tab.open()
         const asked = () => page.calls.filter((call) => call.path.startsWith('opencode-go/usage')).length
 
@@ -2925,7 +2925,7 @@ export default {
         const trees = [
           ['the configuration page', await page.open()],
           ['the usage panel', await page.surface('main').open()],
-          ['the settings tab', await page.surface('settings.plugins.tab').open()],
+          ['the Plugins page tab', await page.surface('plugins.tab').open()],
         ]
         for (const [where, tree] of trees) {
           const reRead = nodes(tree)
@@ -3273,10 +3273,10 @@ export default {
       },
     },
     {
-      name: 'the settings tab renders the panel sections on its own',
+      name: 'the Plugins page tab renders the panel sections on its own',
       async run() {
         const page = await renderPage({ fetch: host() })
-        const tab = page.surface('settings.plugins.tab')
+        const tab = page.surface('plugins.tab')
         const tree = await tab.open()
         equal(tab.options.label(), 'OpenCode Go usage')
         equal(page.calls.map((call) => call.path.split('?')[0]), ['opencode-go/subscription', 'opencode-go/usage'])

@@ -34,7 +34,7 @@ A DeepSeek Harness (DSH) plugin that serves **OpenCode Go** (`https://opencode.a
 - **Streaming.** Byte-level SSE framing becomes `StreamChunk` values, with usage, finish reason, an idle watchdog and a retry when a stream is cut off before its terminal event.
 - **Failures.** HTTP status and transport failures map to stable, provider-neutral codes (`AUTH`, `RATE_LIMIT`, `QUOTA`, `CONTEXT_WINDOW_EXCEEDED`, `MODEL_DEPRECATED`, `MODEL_UNAVAILABLE`, …).
 - **Configuration page.** One page in the web client, registered both in Settings' own navigation and on the sidebar Plugins page's row. It edits the API key, the credential reference, model visibility (retired rows included), model variants, the quota-refresh intervals and the transport/retry settings; it can re-read `GET /models` and shows what this route spent.
-- **Usage surfaces.** A quota capsule at the sidebar's foot, a usage panel opened from it or with `Ctrl/Cmd+U`, and a tab under Settings → Built-in plugins.
+- **Usage surfaces.** A quota capsule at the sidebar's foot, a usage panel opened from it or with `Ctrl/Cmd+U`, and a tab on the Plugins page.
 - **Local model gateway.** An opt-in HTTP listener for programs on this machine (or one interface you name): the three native protocols, `/v1/models` from the same catalog, variants by alias, and a gateway token whose plaintext is shown once. Gateway calls are counted in the local usage table under a separate `gateway` source.
 
 ## Quick start
@@ -104,7 +104,7 @@ Three entries read the same facts:
 |---|---|
 | **The quota capsule** | At the sidebar's foot, beside Settings: one ring per metered window (`5H / Wk / Mo`), with what is left of each. The row opens the usage panel; the gear beside it opens the configuration page. |
 | **The usage panel** | From that row, or the keyboard (`Ctrl/Cmd+U`): the subscription's windows first, this route's counters by model and by day under them. |
-| **A tab under Settings → Built-in plugins** | The same content as the panel, on the settings surface. |
+| **A tab on the Plugins page** | The same content as the panel, beside the tabs that page ships. |
 
 The panel keeps two sources apart. The subscription bars come from `GET {baseURL}/usage` and describe the plan's metered windows. The counters below them are what this plugin recorded locally at `~/.dsh/cache/opencode-go-usage.json`, aggregated by local calendar day. They answer different questions and can disagree. The capsule can be switched off (`showQuotaCapsule`, on by default); the panel and the tab stay.
 
