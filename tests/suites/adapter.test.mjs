@@ -1776,6 +1776,39 @@ export default {
       },
     },
     {
+      name: 'the request-image target caps a source larger than the route limit',
+      run() {
+        const { adapter } = adapterWith([])
+        const target = adapter.imageRequestTarget('opencode-go', 'gpt-5.6-luna', {
+          attachmentId: 'att-1',
+          mediaType: 'image/png',
+          bytes: 9_000_000,
+          width: 4096,
+          height: 3000,
+        })
+        // A screenshot larger than the cap travels at the size every other
+        // image this adapter sends uses, so the two paths cannot disagree.
+        is(target.width, 2048)
+        is(target.height, 2048)
+        is(target.maxImageBytes, 1_048_576)
+        is(target.imageTargetBytes, 1_048_576)
+      },
+    },
+    {
+      name: 'the request-image target keeps a small source and answers for a sizeless one',
+      run() {
+        const { adapter } = adapterWith([])
+        const small = adapter.imageRequestTarget('opencode-go', 'gpt-5.6-luna', { width: 320, height: 240 })
+        is(small.width, 320, 'a picture below the cap keeps its own width')
+        is(small.height, 240, 'and its own height')
+        // A hand-built reference may carry no dimensions, and enlarging it is
+        // not an option: the cap is the only safe answer.
+        const unknown = adapter.imageRequestTarget('opencode-go', 'gpt-5.6-luna', {})
+        is(unknown.width, 2048)
+        is(unknown.height, 2048)
+      },
+    },
+    {
       name: 'a tool call that never names a function is a malformed response',
       async run() {
         const body = sse([

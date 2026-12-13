@@ -281,6 +281,22 @@ const pluginModule = await import(url(join(PLUGIN, 'lib/index.js')))
   const config = await ctx.llm.resolveCallConfig({ provider: 'opencode-go', model: 'gpt-5.6-luna', reasoningEffort: 'high' })
   check('the harness validates a reasoning effort through the adapter', config.reasoningEffort === 'high')
 
+  // A consumer outside a model request — a Computer Use screenshot — asks the
+  // runtime for the route's request-image target, which forwards to the adapter
+  // unconditionally: a missing method throws instead of falling back.
+  const target = ctx.llm.imageRequestTarget('opencode-go', 'gpt-5.6-luna', {
+    attachmentId: 'att-real-cordis',
+    mediaType: 'image/png',
+    bytes: 9_000_000,
+    width: 4096,
+    height: 3000,
+  })
+  check(
+    'the harness asks the adapter for a request-image target',
+    target?.width === 2048 && target?.height === 2048 && target?.maxImageBytes > 0,
+    JSON.stringify(target),
+  )
+
   let rejected
   try {
     await ctx.llm.resolveCallConfig({ provider: 'opencode-go', model: 'gpt-5.6-luna', reasoningEffort: 'minimal' })
