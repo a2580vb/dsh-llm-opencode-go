@@ -4,6 +4,24 @@
 
 Every released version has a section here, and that section is what its GitHub release page carries. The newest release comes first.
 
+## 0.4.0 — 2026-12-19
+
+### Added
+
+- **An optional local gateway lets other programs call this route's models.** Setting `gatewayEnabled` starts an HTTP listener, off by default, that forwards Chat Completions, Responses and Messages natively at `/v1/chat/completions`, `/v1/responses` and `/v1/messages`, accepts the same paths without `/v1`, and answers `GET /v1/models` from the plugin's catalog. The client's path chooses the protocol; the gateway does not convert protocols, fall back, retry automatically or execute tools, and upstream status and body come back as received.
+- **The configuration page has a local gateway card.** It edits `gatewayEnabled`, `gatewayHost`, `gatewayPort` and the access token, and reports whether the effective credential is a stored verifier or plaintext supplied by the launch environment. A headless deployment can name the credential reference with `gatewayTokenEnv`.
+- **Every gateway call requires its own access token.** Clients send it as `Authorization: Bearer <token>` or `x-api-key: <token>`. A generated token is shown once and only its SHA-256 verifier is stored; plaintext supplied by the launching environment wins over the store, and a gateway without a token still listens but answers every call with `503`.
+- **The gateway binds only the concrete interface it is told to name.** `gatewayHost` defaults to `127.0.0.1` and accepts only an IPv4 or IPv6 literal, never `0.0.0.0`, `::` or a host name. Requests carrying `Origin` are refused, no CORS is offered, and a non-loopback bind is plain HTTP on that network.
+- **The gateway publishes a catalog another DSH instance can discover.** `GET /v1/models` answers from the catalog the plugin already built, omits hidden models, and carries the `limit`, reasoning ladder and `api` entries that discovery reads. Pointing another DSH instance at `http://127.0.0.1:8787/v1` with `modelSource: discover` lets it find these models using the gateway token as its credential.
+- **Variant aliases work as gateway model ids.** `<model>@<variant>` is rewritten to the base model id and gets the variant's effort when the client did not state one; Messages receives a thinking budget only when the body carries a `max_tokens` large enough to hold it. `gatewayExposeVariants` is on by default, lists variants in `/v1/models`, and turning it off keeps them out of that list.
+- **Gateway usage is counted separately under `gateway`.** Gateway and harness calls share one local usage table and one subscription, with harness calls recorded under `dsh`; the usage surfaces show a *By source* split, and history written before the split still counts as harness usage. `gatewayRecordUsage` is on by default; a call the client abandons is not counted, while an upstream refusal counts as a failure.
+
+### Fixed
+
+- **The usage tab is back on the Plugins page.** It registers into the shell's `plugins.tab` slot under `opencode-go-usage` beside Discover, instead of waiting on the removed Settings built-in plugins slot.
+- **The adapter answers the harness's request-image target.** Image consumers outside a model request, such as Computer Use screenshots, now receive capped dimensions and encoded-byte budgets derived from the same limits the adapter applies when reading an image itself.
+- 650 offline checks, up from 604.
+
 ## 0.3.2 — 2026-12-06
 
 ### Fixed
