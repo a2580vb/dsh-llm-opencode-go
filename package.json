@@ -57,8 +57,8 @@
   },
   "comment": "Zero runtime dependencies on purpose: the adapter implements the harness contract with its own error and brand helpers, so it installs into any DSH version. See lib/error/errors.js.",
   "devDependencies": {
-    "@deepseek-ai/cordis-plugin-loader": "^1.0.5",
-    "@deepseek-ai/dsh-llm": "^0.2.0-rc.2"
+    "@deepseek-ai/cordis-plugin-loader": "^1.2.1",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {
