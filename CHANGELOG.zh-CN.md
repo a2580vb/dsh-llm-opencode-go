@@ -4,6 +4,19 @@
 
 每个已发布的版本在这里都有一段，这一段就是它 GitHub release 上的发布说明。最新的一版在最上面。
 
+## 0.4.1 — 2026-12-26
+
+### Added
+
+- **内置目录支持 OpenCode Go 当前公开的全部 34 个对话模型。** 包括 `qwen4-max`、`glm-5.4`、`kimi-k3.2-flash` 等，并同步最新的上下文窗口、输出上限与输入模态。
+- **训练模型会自动标注。** `beam-contributor` 与 `iceman-contributor-free` 会显示训练说明，打开 `hideTrainingModels` 可将训练模型从模型列表中隐藏。
+
+### Fixed
+
+- **模型列表只提供对话模型。** `jev-1.14`、`text-embedding-3-small` 等 decision 与 embedding 模型不会出现在选择器里，也不会被当作对话模型调用。
+- **训练同意提示指向 console 的设置项。** 拒绝消息与模型说明会指明「Allow paid endpoints that train on request data」与「Settings › Privacy」。
+- 655 项离线检查，此前为 650。
+
 ## 0.4.0 — 2026-12-19
 
 ### Added

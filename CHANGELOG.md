@@ -4,6 +4,19 @@
 
 Every released version has a section here, and that section is what its GitHub release page carries. The newest release comes first.
 
+## 0.4.1 — 2026-12-26
+
+### Added
+
+- **All 34 chat models in OpenCode Go's public catalog are built in.** The catalog includes `qwen4-max`, `glm-5.4`, `kimi-k3.2-flash` and the rest, with current context windows, output caps and input modalities.
+- **Training models are marked automatically.** `beam-contributor` and `iceman-contributor-free` show the training note, and `hideTrainingModels` hides training models from the model list.
+
+### Fixed
+
+- **The model list offers only chat models.** Decision and embedding models such as `jev-1.14` and `text-embedding-3-small` stay out of the selector and are not called as chat models.
+- **Training-consent guidance points to the console setting.** Refusal messages and model notes name *Allow paid endpoints that train on request data* under *Settings › Privacy*.
+- 655 offline checks, up from 650.
+
 ## 0.4.0 — 2026-12-19
 
 ### Added
