@@ -10,13 +10,13 @@
 |---|---|
 | **版本** | 0.4.0（包名 `dsh-llm-opencode-go`） |
 | **协议映射** | 每个模型一个首选入口，取自 live 的 `api` 映射并经过实测，写在 `lib/model/catalog.js` |
-| **容量、模态与思考阶梯** | 读自 live 的 `GET /models` 行；`lib/model/limits.js` 里的 `models.dev` 快照是兜底，日期记在 `CAPABILITY_SOURCE`（当前为 `models.dev/opencode-go@2026-11-08`） |
+| **容量、模态与思考阶梯** | 读自 live 的 `GET /models` 行；`lib/model/limits.js` 里的 `models.dev` 快照是兜底，日期记在 `CAPABILITY_SOURCE`（当前为 `models.dev/opencode-go@2026-12-26`） |
 | **已知限制** | 见[可靠性](reliability.zh-CN.md#限制)与[模型](models.zh-CN.md) |
 
 ## 验证
 
 ```sh
-npm test            # 650 项离线检查，覆盖配置、SSE 分帧、目录与发现、三种协议、适配器、用量计数、订阅、插件本体、本地网关、配置桥接与页面、显示元数据、诊断日志、版本一致性，以及本仓库自己的 CI
+npm test            # 655 项离线检查，覆盖配置、SSE 分帧、目录与发现、三种协议、适配器、用量计数、订阅、插件本体、本地网关、配置桥接与页面、显示元数据、诊断日志、版本一致性，以及本仓库自己的 CI
 npm run test:cordis # 44 项检查，把插件挂到 Harness 自己的 cordis 上
 npm run test:live   # 对线上服务的实测套件；需要 OC_KEY
 npm run check:pack  # `npm publish` 会真正上传的那个 tarball
@@ -109,7 +109,7 @@ node scripts/check-cached-models.mjs                            # 兜底表与�
 
 `check-cached-models.mjs` 是依赖本机文件的那一项对比：拿实测的上下文窗口与本机缓存的 OpenCode 目录核对，没有缓存时直接说明。它被放在脚本里而不是离线用例里，因为全新克隆没有缓存；放在用例里会算作一次检查，却什么都没比对。
 
-目录本身也遵守同一条只增不删的规则。新模型作为新行加进 `FALLBACK_MODELS`；服务停止提供的模型保留自己的行，标上 `retired` 并带上服务点名的继任者，而不是被删除。正是这行让仍锁定该 id 的会话能解析出它最后的实测数字，并拿到服务自己的 `MODEL_DEPRECATED` / `MODEL_UNAVAILABLE`，而不是一个「未知模型」错误；只有之后某次 `GET /models` 重新列出该 id 才会解除标记。见 [已失效模型](models.zh-CN.md#已失效模型)。
+目录本身也遵守同一条只增不删的规则。新的 chat 模型作为新行加进 `FALLBACK_MODELS`；服务停止提供的模型保留自己的行，标上 `retired` 并带上服务点名的继任者，而不是被删除。正是这行让仍锁定该 id 的会话能解析出它最后的实测数字，并拿到服务自己的 `MODEL_DEPRECATED` / `MODEL_UNAVAILABLE`，而不是一个「未知模型」错误；只有之后某次 `GET /models` 重新列出该 id 才会解除标记。发现会丢弃 `type` 不是 `chat` 的行（decision、embedding，以及将来其它种类）。行里的 `go.training` 双向决定 `trainingConsent`；内置的 `TRAINING_CONSENT_MODELS` 名单只是行里没有该字段时的兜底。见 [已失效模型](models.zh-CN.md#已失效模型)。
 
 ## 目录结构
 

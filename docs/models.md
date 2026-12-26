@@ -2,28 +2,29 @@
 
 > Back to [README](../README.md).
 
-This page describes the model catalog: what the service publishes for each model, how the adapter opens a call, which models are gated by a training-data policy, and what capacity and input modalities the catalog reports. The catalog is built from the live `GET /models` rows, with the measured protocol table and the `models.dev` capacity snapshot as its fallbacks (`lib/model/catalog.js`, `lib/model/limits.js`).
+This page describes the model catalog: what the service publishes for each model, which rows the adapter accepts, how it opens a call, which models are gated by a training-data policy, and what capacity and input modalities the catalog reports. The catalog is built from the live `GET /models` chat rows, with the built-in protocol table and the `models.dev` capacity snapshot as its fallbacks (`lib/model/catalog.js`, `lib/model/limits.js`).
 
 ## Protocol selection is per model
 
-OpenCode Go serves three wire protocols. Its catalogue names one **preferred entry** per model in the row's `api` map — `chat-completions`, `responses`, or `messages` — but that is a recommendation, not a capability limit: a probe on 2026-11-08 accepted all three protocols for every served model. So every model carries an ordered protocol list, the preferred entry first and the other two behind it. If a call is nonetheless refused that way, it answers:
+OpenCode Go serves three wire protocols. Its catalogue names one **preferred entry** per model in the row's `api` map and `recommended_api` field — `chat-completions`, `responses`, or `messages` — but that is a recommendation, not a capability limit: the official Go documentation states that Console translates every Go text model onto the other APIs, and probes on 2026-11-08 and 2026-11-18 accepted all three protocols for every id then served. So every supported text model carries an ordered protocol list, the preferred entry first and the other two behind it. If a call is nonetheless refused that way, it answers:
 
 ```json
 {"type":"error","error":{"type":"ModelProtocolUnsupported","message":"Model does not support this protocol."}}
 ```
 
-The adapter logs it and retries the same call over the model's next protocol. Grouped by the entry each row names, the modeled order is:
+The adapter logs it and retries the same call over the model's next protocol. Grouped by the preferred entry each row names, the modeled order on 2026-12-26 is:
 
 | Models | Protocols, in order |
 |---|---|
-| `beam-free`, `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.2`, `glm-5.3`, `glm-5.3-flash`, `hy3`, `hy4`, `hy4-preview`, `iceman-contributor-free`, `kimi-k2.7-code`, `kimi-k3`, `kimi-k3.1-pro`, `longcat-2.0`, `mimo-v2.6-flash`, `mimo-v2.6-pro`, `minimax-m3.1-flash`, `step-5-preview` | chat-completions, responses, anthropic |
-| `crouton-alpha-free`, `gemini-4-argon`, `gpt-5.6-luna`, `gpt-6-luna`, `grok-4.7` | responses, chat-completions, anthropic |
-| `claude-haiku-5-5`, `minimax-m3`, `qwen3.7-plus`, `qwen3.8-flash`, `qwen3.8-max` | anthropic, responses, chat-completions |
-| `muse-spark-1.3-contributor`, `muse-spark-1.2-contributor` | responses, chat-completions, anthropic, and only while the workspace allows providers that train on request data (see [Models that train on request data](#models-that-train-on-request-data)) |
+| `beam-contributor`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-fast`, `deepseek-v4-pro`, `glm-5.3`, `glm-5.3-fast`, `glm-5.3-flash`, `glm-5.4`, `hy4`, `hy4-flash`, `iceman-contributor-free`, `kimi-k3`, `kimi-k3.1-pro`, `kimi-k3.1-pro-fast`, `kimi-k3.2-flash`, `longcat-2.5`, `mimo-v2.6-flash`, `mimo-v2.6-pro`, `minimax-m3.1-flash`, `minimax-m4`, `step-5` | chat-completions, responses, anthropic |
+| `gemini-4-argon`, `gpt-5.6-luna`, `gpt-6-luna`, `grok-4.7`, `muse-ember-1.1`, `subq-savant-1.4`, `subq-savant-1.5` | responses, chat-completions, anthropic |
+| `claude-haiku-5-5`, `minimax-m3`, `qwen3.7-plus`, `qwen3.8-flash`, `qwen3.8-max`, `qwen4-max` | anthropic, responses, chat-completions |
 
-The built-in catalog has an **active** row for every id `GET /models` listed on 2026-11-08, so no served model has to discover its own protocol by failing first. The table is append-only: a model the service retires keeps its row, marked `retired`, with the protocols it last answered on, so a session that still names it keeps resolving (see [Retired models](#retired-models)). Re-measure after a service change with the probe described in [Development](development.md#re-measuring-the-live-facts).
+`beam-contributor` and `iceman-contributor-free` carry `go.training: true` in the public list, which gates them on the workspace's training-consent setting; their protocol order is the same as the other Chat Completions rows. See [Models that train on request data](#models-that-train-on-request-data).
 
-The `api` map also names a per-protocol SDK base URL (`/inference/go/openai/…`, `/inference/go/anthropic/…`, `/inference/go/google/…`). Those are the catalogue's SDK entry points; this plugin derives the same paths from `baseURL` itself (see [Configuration](configuration.md#endpoint-layout)) and never reads `api[*].base_url`, so a row cannot redirect a request to another host. The one model whose row names only Google's `generate-content` (`gemini-4-argon`) is served over all three protocols on both layouts — measured on 2026-11-18 — and, because this adapter has no Google transport, its row opens with responses. Should a row ever name only Google while none of the three protocols accepts it, the failure names the missing transport rather than only the refusals.
+The built-in catalog has an **active** row for every chat model the public `GET /models` listed on 2026-12-26 — 34 ids — so no served text model has to discover its own protocol by failing first. Rows whose `type` is not `chat` (decision, embedding, and any future kind) are not conversation models: discovery drops them and they never enter the catalog. The table is append-only: a model the service retires keeps its row, marked `retired`, with the protocols it last answered on, so a session that still names it keeps resolving (see [Retired models](#retired-models)). Re-measure after a service change with the probe described in [Development](development.md#re-measuring-the-live-facts).
+
+The `api` map also names a per-protocol SDK base URL (`/inference/go/openai/…`, `/inference/go/anthropic/…`, `/inference/go/google/…`). Those are the catalogue's SDK entry points; this plugin derives the same paths from `baseURL` itself (see [Configuration](configuration.md#endpoint-layout)) and never reads `api[*].base_url`, so a row cannot redirect a request to another host. The Google-served `gemini-4-argon` row names `generate-content` and `interactions`, with `recommended_api` set to `interactions`; this adapter has no Google transport, so its row opens with responses. That model was measured over all three protocols on both layouts on 2026-11-18, and the official Go documentation states that text models are translated onto the other APIs. Should a row name only APIs this adapter cannot carry while none of the three protocols accepts it, the failure names the missing transport rather than only the refusals.
 
 Change the opening protocol for one model with `protocolOverrides`; the model's other protocols stay behind it as fallbacks:
 
@@ -49,7 +50,7 @@ The built-in catalog is append-only in both directions: a model that appears get
 - **Refused by the service.** The call is attempted with the retired row's last protocol order and ends with the service's own `MODEL_DEPRECATED` (carrying the replacement it names) or `MODEL_UNAVAILABLE`. No other protocol is tried, and the adapter does not invent an unknown-model error of its own — the service's answer is what says what happened.
 - **Cleared by discovery, not configuration.** If a later `GET /models` lists the id again, its row becomes active again automatically. Editing `models` or `modelOverrides` cannot clear the mark: retirement is a fact about the service, not a deployment setting.
 
-Six retired ids name the successor to move to:
+Six retired ids name the successor the service gave when it retired them:
 
 | Retired id | Replacement |
 |---|---|
@@ -60,17 +61,19 @@ Six retired ids name the successor to move to:
 | `minimax-m2.7` | `minimax-m3.1-flash` |
 | `qwen3.7-max` | `qwen3.8-max` |
 
-The other nine have none: `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, `deepseek-flash`, `grok-4.6`, `minimax-m2.5`, `qwen3.6-plus`, `space-bunny-free`, `longcat-2.5-preview-free`, `omen-alpha`.
+The other nineteen have none: `beam-free`, `crouton-alpha-free`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, `deepseek-flash`, `glm-5.2`, `grok-4.6`, `hy3`, `hy4-preview`, `kimi-k2.7-code`, `longcat-2.0`, `longcat-2.5-preview-free`, `minimax-m2.5`, `muse-spark-1.2-contributor`, `muse-spark-1.3-contributor`, `omen-alpha`, `qwen3.6-plus`, `space-bunny-free`, `step-5-preview`.
 
 ## Models that train on request data
 
-The providers of `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor` use prompts and completions to train future models. The relay gates them on a **workspace** setting and refuses the call before the model is reached:
+A Go row states whether its provider uses prompts and completions to train future models in `go.training`. Discovery keeps that boolean and it decides the model's `trainingConsent` in either direction; the built-in `TRAINING_CONSENT_MODELS` list is only the fallback for rows that omit the field (configuration-only deployments, gateways without `go`, version 1 caches) and for retired ids. In the public list of 2026-12-26, `beam-contributor` and `iceman-contributor-free` have `go.training: true`. The official Go documentation says Beam Contributor requires an admin to enable **Allow paid endpoints that train on request data**, and Iceman Contributor Free is offered in exchange for permission to use prompts and completions to improve the model. The retired `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor` keep their last known gate.
+
+When a gated model's workspace has not allowed that consent, the relay refuses the call before the model is reached:
 
 ```json
 {"type":"error","error":{"type":"DataPolicyError","message":"This model collects data used to improve its quality and requires explicit opt in: https://opencode.ai/workspace/<workspace>/go"}}
 ```
 
-Deployments that surface the refusal from the upstream service answer the same thing as `400` with an `Account.TrainingNotAllowed` code and the sentence "This Go model trains on request data…"; both spellings are recognized. Until an admin enables **Allow models that train on request data**, every call to those ids fails — here and in OpenCode itself. The switch lives on the workspace's Go page (`https://opencode.ai/workspace` → the workspace → Go → Providers); on console builds that hide it from the sidebar, `…/settings/privacy` still reaches it.
+Deployments that surface the refusal from the upstream service answer the same thing as `400` with an `Account.TrainingNotAllowed` code and the sentence "This Go model trains on request data…"; both spellings are recognized. Until an admin enables **Allow paid endpoints that train on request data**, every call to those ids fails — here and in OpenCode itself. The switch lives in the console workspace's **Settings › Privacy** (`https://opencode.ai/workspace` → the workspace → Settings › Privacy).
 
 How the adapter handles that refusal:
 
@@ -94,31 +97,35 @@ Hiding is a listing decision, not a routing one: the ids still resolve and remai
 ```json
 {
   "id": "deepseek-v4.1-flash",
-  "name": "DeepSeek V4.1 Flash",
-  "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+  "type": "chat",
+  "name": "DeepSeek V4.1 Flash 1214",
+  "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
   "limit": { "context": 1000000, "output": 384000 },
   "modalities": { "input": ["text", "image/jpeg", "image/png"], "output": ["text"] },
   "capabilities": {
     "tools": { "supported": true },
     "reasoning": { "supported": true, "effort": ["low", "high", "max"] }
   },
-  "api": { "chat-completions": { "base_url": "https://opencode.ai/inference/go/openai/v1" } }
+  "api": { "chat-completions": { "base_url": "https://opencode.ai/inference/go/openai/v1" } },
+  "recommended_api": "chat-completions",
+  "go": { "monthly_usage": { "go": 100, "go-plus": 200, "go-teams": 105 }, "training": false, "zdr": true, "limited_regions": false, "featured": true }
 }
 ```
 
-`created` in a live row is the moment of the request, not the model's release date; `release_date` and `last_updated` carry those. A discovered row is the first source for the model's facts: `limit` supplies the context window and output cap (and, on a few models, a `limit.input` single-request cap this adapter does not model separately), `modalities` supplies the provider's input list, `capabilities.reasoning.effort` supplies the thinking ladder, and `api` names the preferred protocol — the `base_url` values beside it are the service's SDK pointers, not this plugin's endpoints. Discovery keeps the rows in its cache, so a model added since the snapshot was taken still reports its own figures.
+`created` in a live row is the moment of the request, not the model's release date; `release_date` and `last_updated` carry those. A discovered row is the first source for the model's facts: `type` says what kind of model it is (`chat`, `decision`, `embedding`, …), `limit` supplies the context window and output cap (and, on a few models, a `limit.input` single-request cap this adapter does not model separately), `modalities` supplies the provider's input list, `capabilities.reasoning.effort` supplies the thinking ladder, `api` and `recommended_api` name the preferred protocol, and `go.training` states the training flag — the `base_url` values beside `api` are the service's SDK pointers, not this plugin's endpoints. Discovery keeps only the `chat` rows with those facts in its cache, so a model added since the snapshot was taken still reports its own figures. Decision models (System One or OpenAI Decisions endpoints) and embedding models are reached through their own APIs and are not offered by this conversation adapter.
 
-Behind that sits a snapshot. `lib/model/limits.js` carries the same facts measured from the OpenCode catalogue (`models.dev`) on the date in `CAPABILITY_SOURCE` (`models.dev/opencode-go@2026-11-08`). It answers whenever discovery has not described a model — a `modelSource: config` entry that states no capacity, a deployment with no network, a gateway that answers with ids only, or a cache file written before rows carried facts — because a call that needs a context window must not wait on a third-party endpoint, and a deployment with no egress must still show real limits. Every resolved model reports its own:
+Behind that sits a snapshot. `lib/model/limits.js` carries the same facts measured from the OpenCode catalogue (`models.dev`) on the date in `CAPABILITY_SOURCE` (`models.dev/opencode-go@2026-12-26`). It answers whenever discovery has not described a model — a `modelSource: config` entry that states no capacity, a deployment with no network, a gateway that answers with ids only, or a cache file written before rows carried facts — because a call that needs a context window must not wait on a third-party endpoint, and a deployment with no egress must still show real limits. Every resolved model reports its own:
 
 | Model | Context | Output cap | Model input |
 |---|---|---|---|
 | `deepseek-v4.1-flash` | 1,000,000 | 384,000 | text, image |
 | `gpt-5.6-luna` | 1,050,000 | 128,000 | text, image, pdf |
-| `grok-4.7` | 500,000 | 500,000 | text, image, pdf |
+| `grok-4.7` | 500,000 | 500,000 | text, image |
 | `claude-haiku-5-5` | 1,000,000 | 128,000 | text, image, pdf |
-| `kimi-k2.7-code` | 262,144 | 262,144 | text, image, video |
+| `kimi-k3` | 1,048,576 | 1,048,576 | text, image, video |
 | `mimo-v2.6-pro` | 1,048,576 | 131,072 | text, image, audio, video |
-| `hy3` | 256,000 | 128,000 | text |
+| `minimax-m3.1-flash` | 1,000,000 | 524,288 | text, image, video |
+| `qwen4-max` | 1,000,000 | 262,144 | text, image, video |
 
 A model neither source describes — one released after both — is matched to its family's measured figures (`qwen…`, `glm-…`, `grok-…`, …) before falling back to `defaultContextWindow`. A compatible gateway that publishes the same fields is read the same way; see [Configuration](configuration.md#shaping-the-catalog). The row's `capabilities.reasoning.effort` is also what the model advertises as its thinking ladder; see [Wire protocol](wire-protocol.md#reasoning).
 

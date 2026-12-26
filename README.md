@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/dsh-llm-opencode-go)](https://www.npmjs.com/package/dsh-llm-opencode-go)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-llm-opencode-go)](https://www.npmjs.com/package/dsh-llm-opencode-go)
-[![offline checks](https://img.shields.io/badge/offline_checks-650-brightgreen)](docs/development.md#verification)
+[![offline checks](https://img.shields.io/badge/offline_checks-655-brightgreen)](docs/development.md#verification)
 [![ci](https://github.com/a2580vb/dsh-llm-opencode-go/actions/workflows/ci.yml/badge.svg)](https://github.com/a2580vb/dsh-llm-opencode-go/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -26,7 +26,7 @@ A DeepSeek Harness (DSH) plugin that serves **OpenCode Go** (`https://opencode.a
 
 ## Features
 
-- **Model discovery.** `GET /models` supplies each model's display name, description, context window, output cap, input modalities, reasoning ladder and preferred protocol. The answer is cached in memory and on disk; a `models.dev` snapshot covers deployments that cannot reach the service.
+- **Model discovery.** `GET /models` supplies each chat model's display name, description, context window, output cap, input modalities, reasoning ladder, preferred protocol and training flag; non-chat rows such as decision and embedding models are ignored. The answer is cached in memory and on disk; a `models.dev` snapshot covers deployments that cannot reach the service.
 - **Protocol selection per model.** The catalog carries an ordered protocol list per model, opening with the service's preferred `api` entry. A call the service refuses with `ModelProtocolUnsupported` is retried on the next protocol; any other failure is reported as it is.
 - **Session affinity.** Every request carries `x-opencode-session`, one stable id per conversation, which keeps a conversation's turns on the same upstream backend and prompt cache.
 - **Tool calls.** Definitions, fragmented arguments, tool results and the follow-up turn are translated per protocol. A call and its result are sent together or left out, because every protocol rejects one half alone.

@@ -4,7 +4,7 @@
 
 [![npm 版本](https://img.shields.io/npm/v/dsh-llm-opencode-go)](https://www.npmjs.com/package/dsh-llm-opencode-go)
 [![npm 下载量](https://img.shields.io/npm/dm/dsh-llm-opencode-go)](https://www.npmjs.com/package/dsh-llm-opencode-go)
-[![离线检查](https://img.shields.io/badge/offline_checks-650-brightgreen)](docs/development.zh-CN.md#验证)
+[![离线检查](https://img.shields.io/badge/offline_checks-655-brightgreen)](docs/development.zh-CN.md#验证)
 [![ci](https://github.com/a2580vb/dsh-llm-opencode-go/actions/workflows/ci.yml/badge.svg)](https://github.com/a2580vb/dsh-llm-opencode-go/actions/workflows/ci.yml)
 [![许可证](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -26,7 +26,7 @@
 
 ## 功能
 
-- **模型发现。** `GET /models` 提供每个模型的显示名、描述、上下文窗口、输出上限、输入模态、思考阶梯与推荐协议。答案带内存缓存与磁盘缓存；服务不可达的部署由 `models.dev` 快照兜底。
+- **模型发现。** `GET /models` 提供每个 chat 模型的显示名、描述、上下文窗口、输出上限、输入模态、思考阶梯、推荐协议与训练标记；decision、embedding 等非对话行会被忽略。答案带内存缓存与磁盘缓存；服务不可达的部署由 `models.dev` 快照兜底。
 - **逐模型选择协议。** 目录为每个模型保存一份有序协议列表，以服务在 `api` 里推荐的入口开场。被服务以 `ModelProtocolUnsupported` 拒绝的调用会走下一个协议；其它失败按原样上报。
 - **会话亲和。** 每个请求携带 `x-opencode-session`——每段会话一个稳定 id——让一段对话的多个轮次落在同一个上游后端与同一份 prompt 缓存上。
 - **工具调用。** 定义、分片的参数、工具结果与后续回合都按协议翻译。调用与它的结果要么一起发出，要么一起省略，因为三种协议都拒绝只发其中一半。

@@ -10,13 +10,13 @@ This page is for contributors: the project's current status, how to verify the p
 |---|---|
 | **Version** | 0.4.0 (package `dsh-llm-opencode-go`) |
 | **Protocol map** | One preferred entry per model, taken from the live `api` map and measured against the service; kept in `lib/model/catalog.js` |
-| **Capacity, modalities, and reasoning ladders** | Read from the live `GET /models` rows; the `models.dev` snapshot in `lib/model/limits.js` is the fallback, dated in `CAPABILITY_SOURCE` (currently `models.dev/opencode-go@2026-11-08`) |
+| **Capacity, modalities, and reasoning ladders** | Read from the live `GET /models` rows; the `models.dev` snapshot in `lib/model/limits.js` is the fallback, dated in `CAPABILITY_SOURCE` (currently `models.dev/opencode-go@2026-12-26`) |
 | **Known limits** | See [Reliability](reliability.md#limits) and [Models](models.md) |
 
 ## Verification
 
 ```sh
-npm test            # 650 offline checks, including config, SSE framing, catalog and discovery, all three protocols, adapter, usage counters, subscription, plugin body, the local gateway, the settings bridge and page, display metadata, diagnostics, release coherence and CI
+npm test            # 655 offline checks, including config, SSE framing, catalog and discovery, all three protocols, adapter, usage counters, subscription, plugin body, the local gateway, the settings bridge and page, display metadata, diagnostics, release coherence and CI
 npm run test:cordis # 44 checks mounting the plugin on the harness's own cordis
 npm run test:live   # the live suite; needs OC_KEY
 npm run check:pack  # what `npm publish` would upload
@@ -109,7 +109,7 @@ node scripts/check-cached-models.mjs                            # fallback table
 
 `check-cached-models.mjs` is the comparison that depends on a local file: it checks the measured context windows against the OpenCode catalogue this machine has cached, and says so when there is none. It is a script rather than an offline case because a fresh clone has no cache; a case there would count as a check while comparing nothing.
 
-The catalog itself follows the same append-only rule. A new model arrives as a new row in `FALLBACK_MODELS`; a model the service retires keeps its row, marked `retired` with the successor the service named, rather than being deleted. The row is what lets a session still pinned to the id resolve its last measured figures and receive the service's own `MODEL_DEPRECATED` / `MODEL_UNAVAILABLE` instead of an unknown-model error, and only a later `GET /models` listing clears the mark. See [Retired models](models.md#retired-models).
+The catalog itself follows the same append-only rule. A new chat model arrives as a new row in `FALLBACK_MODELS`; a model the service retires keeps its row, marked `retired` with the successor the service named, rather than being deleted. The row is what lets a session still pinned to the id resolve its last measured figures and receive the service's own `MODEL_DEPRECATED` / `MODEL_UNAVAILABLE` instead of an unknown-model error, and only a later `GET /models` listing clears the mark. Discovery drops every row whose `type` is not `chat` (decision, embedding, and any future kind). A row's `go.training` flag decides `trainingConsent` in both directions; the built-in `TRAINING_CONSENT_MODELS` list is only the fallback for rows that omit it. See [Retired models](models.md#retired-models).
 
 ## Architecture
 

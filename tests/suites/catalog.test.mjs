@@ -110,6 +110,44 @@ export default {
       },
     },
     {
+      name: 'the built-in catalog lists the current public Go chat models and retires those dropped',
+      run() {
+        const records = new Map(FALLBACK_MODELS.map((record) => [record.id, record]))
+        const current = {
+          'beam-contributor': PROTOCOLS.CHAT,
+          'deepseek-v4.1-flash-fast': PROTOCOLS.CHAT,
+          'glm-5.3-fast': PROTOCOLS.CHAT,
+          'glm-5.4': PROTOCOLS.CHAT,
+          'hy4-flash': PROTOCOLS.CHAT,
+          'kimi-k3.1-pro-fast': PROTOCOLS.CHAT,
+          'kimi-k3.2-flash': PROTOCOLS.CHAT,
+          'longcat-2.5': PROTOCOLS.CHAT,
+          'minimax-m4': PROTOCOLS.CHAT,
+          'qwen4-max': PROTOCOLS.ANTHROPIC,
+          'step-5': PROTOCOLS.CHAT,
+          'muse-ember-1.1': PROTOCOLS.RESPONSES,
+          'subq-savant-1.4': PROTOCOLS.RESPONSES,
+          'subq-savant-1.5': PROTOCOLS.RESPONSES,
+        }
+        for (const [id, protocol] of Object.entries(current)) {
+          const record = records.get(id)
+          ok(record !== undefined, `${id} has a row`)
+          is(record.retired, false, `${id} is active`)
+          is(record.protocols[0], protocol, `${id} leads with its native protocol`)
+          is(record.reasoning, true, `${id} reasons`)
+        }
+        for (const id of [
+          'beam-free', 'crouton-alpha-free', 'glm-5.2', 'hy3', 'hy4-preview',
+          'kimi-k2.7-code', 'longcat-2.0', 'muse-spark-1.2-contributor',
+          'muse-spark-1.3-contributor', 'step-5-preview',
+        ]) {
+          is(records.get(id)?.retired, true, `${id} is retired`)
+        }
+        is(records.get('deepseek-v4.1-flash').retired, false, 'an unchanged served id stays active')
+        is(FALLBACK_MODELS.filter((record) => !record.retired).length, 34, 'the built-in table has the 34 public chat models')
+      },
+    },
+    {
       name: 'a retired model is hidden from the listing and answered by id',
       run() {
         const config = resolveConfig({})
@@ -400,11 +438,13 @@ export default {
         const records = buildCatalog(resolveConfig({}), [])
         const cases = [
           ['deepseek-v4.1-flash', 1_000_000, 384_000],
+          ['deepseek-v4.1-flash-fast', 1_000_000, 384_000],
           ['gpt-5.6-luna', 1_050_000, 128_000],
           ['grok-4.7', 500_000, 500_000],
           ['minimax-m3', 1_000_000, 131_072],
-          ['hy3', 256_000, 128_000],
-          ['kimi-k2.7-code', 262_144, 262_144],
+          ['minimax-m3.1-flash', 1_000_000, 524_288],
+          ['iceman-contributor-free', 1_048_576, 131_072],
+          ['kimi-k3', 1_048_576, 1_048_576],
           ['claude-haiku-5-5', 1_000_000, 128_000],
         ]
         for (const [id, contextWindow, maxTokens] of cases) {
@@ -631,18 +671,21 @@ export default {
       },
     },
     {
-      name: 'the Go contributor ids carry the workspace training-consent flag',
+      name: 'the Go training rows carry the workspace training-consent flag',
       run() {
         const records = buildCatalog(resolveConfig({}), [])
-        for (const id of ['muse-spark-1.3-contributor', 'muse-spark-1.2-contributor']) {
+        for (const id of ['beam-contributor', 'iceman-contributor-free']) {
           is(records.get(id).trainingConsent, true, id)
-          equal([...records.get(id).protocols], ['responses', 'chat-completions', 'anthropic'], `${id} keeps every protocol behind Responses`)
+          equal([...records.get(id).protocols], ['chat-completions', 'responses', 'anthropic'], `${id} keeps every protocol behind Chat Completions`)
           is(requiresTrainingConsent(id), true, id)
         }
-        // The flag follows the service's own id list, so every other model — including
-        // one the measured table knows nothing about — stays ungated.
-        is(records.get('glm-5.3').trainingConsent, false, 'an ordinary model is not gated')
+        // Retired rows keep their last known gate for sessions pinned to them.
+        const historical = records.get('muse-spark-1.3-contributor')
+        is(historical.retired, true)
+        is(historical.trainingConsent, true)
         is(requiresTrainingConsent('muse-spark-1.3'), false, 'the non-contributor sibling is a different model')
+        // The flag follows the service's rows, so every other model stays ungated.
+        is(records.get('glm-5.3').trainingConsent, false, 'an ordinary model is not gated')
       },
     },
     {
@@ -658,21 +701,21 @@ export default {
         // A gateway that does not implement the gate can say so, and a plain
         // override of another field must not silently drop the measured one.
         const cleared = buildCatalog(resolveConfig({
-          modelOverrides: { 'muse-spark-1.3-contributor': { trainingConsent: false } },
+          modelOverrides: { 'beam-contributor': { trainingConsent: false } },
         }), [])
-        is(cleared.get('muse-spark-1.3-contributor').trainingConsent, false, 'an override can clear it')
+        is(cleared.get('beam-contributor').trainingConsent, false, 'an override can clear it')
 
         const merged = buildCatalog(resolveConfig({
-          modelOverrides: { 'muse-spark-1.3-contributor': { contextWindow: 4096 } },
+          modelOverrides: { 'beam-contributor': { contextWindow: 4096 } },
         }), [])
-        is(merged.get('muse-spark-1.3-contributor').trainingConsent, true, 'a merge keeps the derived flag')
+        is(merged.get('beam-contributor').trainingConsent, true, 'a merge keeps the derived flag')
 
         const overridden = buildCatalog(resolveConfig({
-          protocolOverrides: { 'muse-spark-1.3-contributor': 'anthropic' },
+          protocolOverrides: { 'beam-contributor': 'anthropic' },
         }), [])
-        is(overridden.get('muse-spark-1.3-contributor').trainingConsent, true, 'a protocol override keeps it')
+        is(overridden.get('beam-contributor').trainingConsent, true, 'a protocol override keeps it')
         // The override is preferred, not exclusive: the rest of the list follows.
-        equal([...overridden.get('muse-spark-1.3-contributor').protocols], ['anthropic', 'responses', 'chat-completions'])
+        equal([...overridden.get('beam-contributor').protocols], ['anthropic', 'chat-completions', 'responses'])
       },
     },
     {
@@ -696,15 +739,14 @@ export default {
       name: 'the consent note is stated for a gated model and absent otherwise',
       run() {
         const records = buildCatalog(resolveConfig({}), [])
-        const gated = records.get('muse-spark-1.3-contributor')
+        const gated = records.get('beam-contributor')
         const note = trainingConsentNote(gated)
         ok(
-          String(note).includes('Allow models that train on request data'),
+          String(note).includes('Allow paid endpoints that train on request data'),
           `the note names the workspace setting: ${note}`,
         )
         is(trainingConsentNote(records.get('glm-5.3')), undefined, 'an ungated model carries no note')
-        // The note reaches both surfaces a caller reads, and neither drops the
-        // other note: this model takes video, which no protocol here can send.
+        // The note reaches both surfaces a caller reads.
         ok(
           String(catalogModelInfo('opencode-go', gated).description).includes('train on request data'),
           'the listing carries it',

@@ -612,7 +612,7 @@ export default {
         const hotCache = scratch.path('health-cache')
         await mkdir(dirname(hotCache), { recursive: true })
         await writeFile(hotCache, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now(),
           rows: [{ id: 'cached-model' }],
@@ -700,7 +700,7 @@ export default {
         const path = scratch.path('hot-health')
         await mkdir(dirname(path), { recursive: true })
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now(),
           rows: [{ id: 'cached-model' }],

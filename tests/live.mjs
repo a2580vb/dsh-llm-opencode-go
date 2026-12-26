@@ -468,7 +468,7 @@ for (const testCase of [
     const rich = rows.filter((row) => Number.isInteger(row?.limit?.context) && row.limit.context > 0)
     report(
       'the discovered catalog was cached with the service’s facts',
-      raw.version === 2 && rows.length > 20 && rich.length === rows.length,
+      raw.version === 3 && rows.length > 20 && rich.length === rows.length,
       `${rows.length} rows, ${rich.length} with a live context window, version ${raw.version}`,
     )
   } catch (error) {
@@ -481,7 +481,7 @@ for (const testCase of [
 // ---------------------------------------------------------------------------
 {
   const { adapter, config } = buildAdapter({ modelsCachePath: CACHE_PATH })
-  const GATED = 'muse-spark-1.3-contributor'
+  const GATED = 'beam-contributor'
   const label = 'a workspace-gated model answers, or is refused as needing consent'
   try {
     const out = await run(adapter, {

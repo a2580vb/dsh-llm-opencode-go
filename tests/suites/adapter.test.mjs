@@ -885,8 +885,9 @@ export default {
         is(error?.failure?.status, 403)
         is(fetch.requests.length, 1, 'no other protocol was tried')
         const message = String(error?.message)
-        ok(message.includes('Allow models that train on request data'), 'the missing setting is named')
+        ok(message.includes('Allow paid endpoints that train on request data'), 'the missing setting is named')
         ok(message.includes('https://opencode.ai/workspace'), 'the console is named')
+        ok(message.includes('Settings › Privacy'), 'the settings location is named')
         ok(message.includes('cannot grant that consent'), 'it says the plugin cannot grant it')
       },
     },
@@ -898,7 +899,7 @@ export default {
         try {
           await collect(adapter, {
             provider: 'opencode-go',
-            model: 'muse-spark-1.3-contributor',
+            model: 'beam-contributor',
             messages: [userMessage('hi')],
           })
         } catch (thrown) {
@@ -916,13 +917,13 @@ export default {
       async run() {
         const { adapter } = adapterWith([])
         const models = await adapter.listModels('opencode-go')
-        const gated = models.find((model) => model.id === 'muse-spark-1.3-contributor')
+        const gated = models.find((model) => model.id === 'beam-contributor')
         ok(gated !== undefined, 'the gated model is listed, because enabling the setting makes it usable')
         ok(
-          String(gated.description).includes('Allow models that train on request data'),
+          String(gated.description).includes('Allow paid endpoints that train on request data'),
           `the listing names the setting: ${gated.description}`,
         )
-        const info = await adapter.resolveModel('opencode-go', 'muse-spark-1.3-contributor', undefined)
+        const info = await adapter.resolveModel('opencode-go', 'beam-contributor', undefined)
         ok(
           String(info.description).includes('trains on request data'),
           `the resolved metadata names the constraint: ${info.description}`,
@@ -938,14 +939,14 @@ export default {
         const { adapter } = adapterWith([], { config: { hideTrainingModels: true } })
         const models = await adapter.listModels('opencode-go')
         ok(
-          !models.some((model) => model.id === 'muse-spark-1.3-contributor'),
-          'the gated model is not offered',
+          !models.some((model) => model.id === 'beam-contributor' || model.id === 'iceman-contributor-free'),
+          'the gated models are not offered',
         )
         ok(models.some((model) => model.id === 'glm-5.3'), 'the rest of the catalog is offered')
         // Hiding is a listing decision: a session already on the model, or a
         // deployment that enabled the setting after this listing, still resolves.
-        const info = await adapter.resolveModel('opencode-go', 'muse-spark-1.3-contributor', undefined)
-        is(info.id, 'muse-spark-1.3-contributor')
+        const info = await adapter.resolveModel('opencode-go', 'beam-contributor', undefined)
+        is(info.id, 'beam-contributor')
       },
     },
     {
@@ -1483,7 +1484,7 @@ export default {
         const glm = snapshot.models.find((model) => model.id === 'glm-5.3')
         is(glm.hidden, true)
         is(glm.hiddenReason, 'configured')
-        const gated = snapshot.models.find((model) => model.id === 'muse-spark-1.3-contributor')
+        const gated = snapshot.models.find((model) => model.id === 'beam-contributor')
         is(gated.hidden, true)
         is(gated.hiddenReason, 'training')
         is(gated.trainingGated, true)
@@ -1492,7 +1493,10 @@ export default {
         is(plain.hiddenReason, null)
         equal(snapshot.hidden, ['glm-5.3'])
         is(snapshot.counts.hidden, 1)
-        is(snapshot.counts.hiddenByTraining, snapshot.models.filter((model) => model.trainingGated).length)
+        is(
+          snapshot.counts.hiddenByTraining,
+          snapshot.models.filter((model) => model.trainingGated && !model.retired).length,
+        )
         is(
           snapshot.counts.listed,
           total - snapshot.counts.hidden - snapshot.counts.hiddenByTraining - snapshot.counts.retired,
@@ -1568,8 +1572,9 @@ export default {
         await adapter.listModels('opencode-go')
         const line = logger.lines.find((text) => text.includes('train on request data'))
         ok(line !== undefined, `a line names the constraint: ${logger.lines.join(' | ')}`)
-        ok(line.includes('muse-spark-1.3-contributor'), 'the model is named')
-        ok(line.includes('Allow models that train on request data'), 'the setting is named')
+        ok(line.includes('beam-contributor'), 'the model is named')
+        ok(line.includes('iceman-contributor-free'), 'every gated model is named')
+        ok(line.includes('Allow paid endpoints that train on request data'), 'the setting is named')
 
         const hidden = recordingLogger()
         const hiddenAdapter = adapterWith([], { logger: hidden, config: { hideTrainingModels: true } })

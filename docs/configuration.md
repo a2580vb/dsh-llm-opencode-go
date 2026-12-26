@@ -178,7 +178,7 @@ A browser is not a client of this surface: any request carrying `Origin` is refu
 
 ## Fetching the model list
 
-A deployment in `modelSource: discover` reads `GET /models` once and keeps the answer for `modelsCacheSeconds`. Each row carries the model's display name, a description, its `limit`, `modalities`, reasoning ladder, and the catalogue's preferred `api` entry; discovery keeps those facts and the catalog reads them, so a model released after the fallback snapshot was taken still reports its own capacity and modalities. A gateway that still answers with ids only, or a cache file written before rows carried these facts, is still usable: those models fall back to the built-in table and the `models.dev` snapshot in `lib/model/limits.js`. The cache file names the endpoint it was written for and is served for that one only: changing `baseURL` makes the next read ask the new gateway instead of advertising the old one's models. The configuration page can also re-read the model list on demand; that explicit refresh reaches the provider's model endpoint:
+A deployment in `modelSource: discover` reads `GET /models` once and keeps the answer for `modelsCacheSeconds`. Each row carries the model's `type`, display name, description, `limit`, `modalities`, reasoning ladder, the catalogue's preferred `api` entry and, for Go, its `go.training` flag; discovery keeps only `chat` rows with those facts (decision, embedding and other non-chat kinds are dropped) and the catalog reads them, so a model released after the fallback snapshot was taken still reports its own capacity and modalities. A gateway that still answers with ids only, or a version 1 cache file, is still usable: those models fall back to the built-in table and the `models.dev` snapshot in `lib/model/limits.js`. A version 2 cache file predates the `type` and `training` fields and is refetched instead of guessed at. The cache file names the endpoint it was written for and is served for that one only: changing `baseURL` makes the next read ask the new gateway instead of advertising the old one's models. The configuration page can also re-read the model list on demand; that explicit refresh reaches the provider's model endpoint:
 
 - **What it reports** is what changed, counted over the *listing* rather than over the raw answer. A model the service stops listing but the built-in catalog also knows stays offered, so it is not reported as a change.
 - **A failed read never costs the catalog.** The previous answer stays in place, the page says why the read failed, and the models stay callable.
@@ -195,8 +195,8 @@ A deployment in `modelSource: discover` reads `GET /models` once and keeps the a
 ```yaml
 config:
   hiddenModels:
-    - step-5-preview
-    - glm-5.2
+    - qwen4-max
+    - step-5
 ```
 
 An id the catalog does not list is kept rather than dropped, so hiding a model OpenCode has not published yet starts working the moment it appears; a startup warning names ids nothing in the catalog matches, which is usually a typo. The configuration page writes this field, and both sides read the same listing decision.

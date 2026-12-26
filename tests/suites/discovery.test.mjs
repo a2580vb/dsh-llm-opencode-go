@@ -110,6 +110,27 @@ export default {
       },
     },
     {
+      name: 'non-chat rows are dropped while chat rows keep their type and Go training flag',
+      run() {
+        const rows = parseModelList({
+          object: 'list',
+          data: [
+            { id: 'chatty', type: 'chat', go: { training: true, zdr: false } },
+            { id: 'closed', type: 'chat', go: { training: false, zdr: true } },
+            { id: 'judge', type: 'decision', api: { systemone: { base_url: 'https://relay.test/systemone' } } },
+            { id: 'embedder', type: 'embedding', api: { embeddings: { base_url: 'https://relay.test/v1' } } },
+            { id: 'painter', type: 'image' },
+            { id: 'untyped', name: 'Untyped' },
+          ],
+        })
+        equal(rows, [
+          { id: 'chatty', type: 'chat', training: true },
+          { id: 'closed', type: 'chat', training: false },
+          { id: 'untyped', name: 'Untyped' },
+        ])
+      },
+    },
+    {
       name: 'MIME modalities become the catalogue vocabulary this package shares',
       run() {
         equal(
@@ -190,6 +211,41 @@ export default {
       },
     },
     {
+      name: 'go.training overrides the built-in gate in both directions',
+      run() {
+        const config = resolveConfig({})
+        // The built-in table marks beam-contributor as training; a row that
+        // says otherwise is the newer statement of that fact.
+        const opened = buildCatalog(config, [{ id: 'beam-contributor', type: 'chat', training: false }])
+          .get('beam-contributor')
+        is(opened.trainingConsent, false)
+        // An id the table has never described becomes gated from its row.
+        const gated = buildCatalog(config, [{ id: 'brand-new-model', type: 'chat', training: true }])
+          .get('brand-new-model')
+        is(gated.trainingConsent, true)
+        // A row that states nothing falls back to the built-in table.
+        const fallback = buildCatalog(config, [{ id: 'beam-contributor' }]).get('beam-contributor')
+        is(fallback.trainingConsent, true)
+        const ordinary = buildCatalog(config, [{ id: 'glm-5.3' }]).get('glm-5.3')
+        is(ordinary.trainingConsent, false)
+      },
+    },
+    {
+      name: 'a typed non-chat row never enters the catalog as a callable model',
+      run() {
+        const config = resolveConfig({})
+        const records = buildCatalog(config, [
+          { id: 'judge', type: 'decision', api: ['systemone'] },
+          { id: 'embedder', type: 'embedding', api: ['embeddings'] },
+          { id: 'chatty', type: 'Chat', api: ['messages'] },
+        ])
+        is(records.get('judge'), undefined)
+        is(records.get('embedder'), undefined)
+        is(records.get('chatty').source, 'discovered')
+        is(preferredProtocol(records.get('chatty')), PROTOCOLS.ANTHROPIC)
+      },
+    },
+    {
       name: 'discovery refines the catalog and a config entry still wins the name',
       run() {
         const config = resolveConfig({ models: [{ id: 'gpt-5.6-luna', name: 'Configured Luna' }] })
@@ -242,13 +298,16 @@ export default {
           data: [
             {
               id: 'one',
+              type: 'chat',
               name: 'One',
               limit: { context: 10, output: 2 },
               modalities: { input: ['text', 'image/png'] },
               capabilities: { reasoning: { supported: true, effort: ['low'] } },
               api: { responses: { base_url: 'https://relay.test/openai/v1' } },
+              go: { training: true, zdr: false, limited_regions: true },
             },
             { id: 'two' },
+            { id: 'embedded', type: 'embedding' },
           ],
         })
         const cache = new ModelCache(config, {
@@ -259,8 +318,10 @@ export default {
         const rows = await cache.discover()
         is(rows.length, 2)
         is(fetch.requests.length, 1)
+        is(rows[0].type, 'chat')
+        is(rows[0].training, true)
         const file = JSON.parse(await readFile(path, 'utf8'))
-        is(file.version, 2)
+        is(file.version, 3)
         is(file.rows.length, 2)
         equal(file.rows, rows)
         // A later process reads the file it wrote, not the service: the rows must
@@ -369,6 +430,37 @@ export default {
       },
     },
     {
+      name: 'a version 2 cache file is refetched because its rows lack type and training',
+      async run() {
+        const path = scratch.path('models')
+        await writeFile(path, JSON.stringify({
+          version: 2,
+          baseURL: 'https://relay.test/v1',
+          fetchedAt: Date.now(),
+          rows: [{ id: 'old-model', name: 'Old shape' }],
+        }), 'utf8')
+        const config = resolveConfig({
+          baseURL: 'https://relay.test/v1',
+          apiKeyEnv: 'TEST_KEY',
+          modelsCachePath: path,
+        })
+        const fetch = modelsFetch({
+          data: [{ id: 'fresh-model', type: 'chat', go: { training: true } }],
+        })
+        const cache = new ModelCache(config, {
+          authHeaders: async () => ({}),
+          logger: silent,
+          fetch,
+        })
+        const rows = await cache.discover()
+        is(fetch.requests.length, 1, 'the version 2 rows are not trusted')
+        equal(rows, [{ id: 'fresh-model', type: 'chat', training: true }])
+        const file = JSON.parse(await readFile(path, 'utf8'))
+        is(file.version, 3)
+        equal(file.rows, rows)
+      },
+    },
+    {
       name: 'a cache file written for another endpoint is fetched instead of served',
       async run() {
         // Both on-disk shapes name their endpoint, and a file is only an answer
@@ -376,7 +468,7 @@ export default {
         // answer discovery with models this route may not serve, without a request.
         for (const shape of [
           { version: 1, ids: [{ id: 'old-gateway-model' }] },
-          { version: 2, rows: [{ id: 'old-gateway-model' }] },
+          { version: 3, rows: [{ id: 'old-gateway-model' }] },
         ]) {
           const path = scratch.path(`models-v${shape.version}`)
           await writeFile(path, JSON.stringify({
@@ -410,7 +502,7 @@ export default {
       async run() {
         const path = scratch.path('models')
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://old-gateway.test/v1',
           fetchedAt: Date.now(),
           rows: [{ id: 'old-gateway-model' }],
@@ -436,11 +528,11 @@ export default {
       },
     },
     {
-      name: 'a version 2 cache row cannot revive a retired model',
+      name: 'a version 3 cache row cannot revive a retired model',
       async run() {
         const path = scratch.path('models')
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now(),
           rows: [{ id: 'deepseek-v4-flash', name: 'Flash' }],
@@ -456,7 +548,7 @@ export default {
           logger: silent,
           fetch,
         })
-        // A version 2 file states facts, but it states them for the moment it was
+        // A version 3 file states facts, but it states them for the moment it was
         // written; the built-in table may have retired the id since. A row read
         // from disk therefore keeps the retirement instead of clearing it.
         const cached = buildCatalog(config, await cache.discover()).get('deepseek-v4-flash')
@@ -475,7 +567,7 @@ export default {
         const fetchedAt = Date.now() - 1_000
         const path = scratch.path('models')
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt,
           rows: [{ id: 'warm-model', name: 'Warm' }],
@@ -505,7 +597,7 @@ export default {
       async run() {
         const path = scratch.path('models')
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now() - 7 * 60 * 60 * 1000,
           rows: [{ id: 'stale-model', name: 'Stale' }],
@@ -576,7 +668,7 @@ export default {
         is(fetch.requests.length, 1)
         // A miss is replaced by a valid file, so the next process starts warm.
         const file = JSON.parse(await readFile(path, 'utf8'))
-        is(file.version, 2)
+        is(file.version, 3)
         is(file.baseURL, config.baseURL)
         equal(file.rows.map((row) => row.id), ['live-model'])
       },
@@ -586,7 +678,7 @@ export default {
       async run() {
         const path = scratch.path('models')
         const diskRaw = JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now() - 1_000,
           rows: [{ id: 'disk-model', name: 'Disk' }],
@@ -636,7 +728,7 @@ export default {
       async run() {
         const path = scratch.path('models')
         const diskRaw = JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt: Date.now(),
           rows: [{ id: 'disk-model' }],
@@ -794,7 +886,7 @@ export default {
         const path = scratch.path('models')
         const fetchedAt = Date.now() - 1_000
         await writeFile(path, JSON.stringify({
-          version: 2,
+          version: 3,
           baseURL: 'https://relay.test/v1',
           fetchedAt,
           rows: [{ id: 'disk-model' }],

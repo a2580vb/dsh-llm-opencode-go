@@ -2,28 +2,29 @@
 
 > 返回 [README](../README.zh-CN.md)。
 
-本页描述模型目录：服务为每个模型公布了什么、适配器如何发起调用、哪些模型受训练数据政策门控，以及目录上报的容量与输入模态。目录由 live 的 `GET /models` 行搭起，实测协议表与 `models.dev` 容量快照作为它的兜底（`lib/model/catalog.js`、`lib/model/limits.js`）。
+本页描述模型目录：服务为每个模型公布了什么、适配器接受哪些行、如何发起调用、哪些模型受训练数据政策门控，以及目录上报的容量与输入模态。目录由 live 的 `GET /models` 对话行搭起，内置协议表与 `models.dev` 容量快照作为它的兜底（`lib/model/catalog.js`、`lib/model/limits.js`）。
 
 ## 按模型选择协议
 
-OpenCode Go 提供三种线格式协议。它的目录在每行的 `api` 映射里点名一个**首选入口**—— `chat-completions`、`responses` 或 `messages`——但那只是推荐，不是能力上限：2026-11-08 的探测中，服务列出的每一个模型都接受了全部三种协议。所以每个模型携带的是一份有序协议列表，首选入口在前，其余两个在它后面。如果调用仍然以这种方式被拒绝，它会回答：
+OpenCode Go 提供三种线格式协议。它的目录在每行的 `api` 映射与 `recommended_api` 字段里点名一个**首选入口**—— `chat-completions`、`responses` 或 `messages`——但那只是推荐，不是能力上限：官方 Go 文档声明 Console 会把每个 Go 文本模型转译到其它 API，2026-11-08 与 2026-11-18 的探测中，当时在服的每个模型都接受了全部三种协议。所以每个受支持的文本模型携带的是一份有序协议列表，首选入口在前，其余两个在它后面。如果调用仍然以这种方式被拒绝，它会回答：
 
 ```json
 {"type":"error","error":{"type":"ModelProtocolUnsupported","message":"Model does not support this protocol."}}
 ```
 
-适配器记录日志，并用该模型的下一个协议重试同一调用。按每行点名的入口分组，建模的顺序是：
+适配器记录日志，并用该模型的下一个协议重试同一调用。按每行点名的首选入口分组，2026-12-26 建模的顺序是：
 
 | 模型 | 协议（按顺序） |
 |---|---|
-| `beam-free`、`deepseek-v4.1-flash`、`deepseek-v4-pro`、`glm-5.2`、`glm-5.3`、`glm-5.3-flash`、`hy3`、`hy4`、`hy4-preview`、`iceman-contributor-free`、`kimi-k2.7-code`、`kimi-k3`、`kimi-k3.1-pro`、`longcat-2.0`、`mimo-v2.6-flash`、`mimo-v2.6-pro`、`minimax-m3.1-flash`、`step-5-preview` | chat-completions、responses、anthropic |
-| `crouton-alpha-free`、`gemini-4-argon`、`gpt-5.6-luna`、`gpt-6-luna`、`grok-4.7` | responses、chat-completions、anthropic |
-| `claude-haiku-5-5`、`minimax-m3`、`qwen3.7-plus`、`qwen3.8-flash`、`qwen3.8-max` | anthropic、responses、chat-completions |
-| `muse-spark-1.3-contributor`、`muse-spark-1.2-contributor` | responses、chat-completions、anthropic，且仅在 workspace 允许「用请求数据训练的 provider」时可用（见[会训练请求数据的模型](#会训练请求数据的模型)） |
+| `beam-contributor`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-fast`、`deepseek-v4-pro`、`glm-5.3`、`glm-5.3-fast`、`glm-5.3-flash`、`glm-5.4`、`hy4`、`hy4-flash`、`iceman-contributor-free`、`kimi-k3`、`kimi-k3.1-pro`、`kimi-k3.1-pro-fast`、`kimi-k3.2-flash`、`longcat-2.5`、`mimo-v2.6-flash`、`mimo-v2.6-pro`、`minimax-m3.1-flash`、`minimax-m4`、`step-5` | chat-completions、responses、anthropic |
+| `gemini-4-argon`、`gpt-5.6-luna`、`gpt-6-luna`、`grok-4.7`、`muse-ember-1.1`、`subq-savant-1.4`、`subq-savant-1.5` | responses、chat-completions、anthropic |
+| `claude-haiku-5-5`、`minimax-m3`、`qwen3.7-plus`、`qwen3.8-flash`、`qwen3.8-max`、`qwen4-max` | anthropic、responses、chat-completions |
 
-内置目录为 `GET /models` 在 2026-11-08 列出的每一个 id 都有一行**在服**记录，所以没有在服模型需要先失败一次才能发现自己的协议。这张表只增不删：服务不再提供某个模型时，它的行会保留下来并标上 `retired`，带着最后一次实测的协议列表——仍点名它的会话因此还能解析（见[已失效模型](#已失效模型)）。服务变更后用[开发](development.zh-CN.md#重新实测线上事实)里描述的探针重新实测即可。
+`beam-contributor` 与 `iceman-contributor-free` 在公开列表里带 `go.training: true`，因此受 workspace 的训练同意设置门控；它们的协议顺序与其它 Chat Completions 行相同。见[会训练请求数据的模型](#会训练请求数据的模型)。
 
-`api` 映射还会点名每种协议自己的 SDK base URL（`/inference/go/openai/…`、`/inference/go/anthropic/…`、`/inference/go/google/…`）。那些是目录给 SDK 的入口；本插件自己从 `baseURL` 推导同样的路径（见[配置](configuration.zh-CN.md#端点布局)），从不读 `api[*].base_url`，因此一行目录记录无法把请求指到别的主机。唯一一行只点名 Google `generate-content` 的模型（`gemini-4-argon`）在两种布局下都走三种协议（2026-11-18 实测）；本适配器没有 Google 传输层，所以它的行以 responses 开头。若将来出现这样的行而三种协议全部被拒，失败信息会点名缺少的传输层，而不只是罗列拒绝。
+内置目录为公开 `GET /models` 在 2026-12-26 列出的每一个 chat 模型——34 个 id——都有一行**在服**记录，所以没有在服文本模型需要先失败一次才能发现自己的协议。`type` 不是 `chat` 的行（decision、embedding，以及将来其它种类）不是对话模型：发现会丢弃它们，它们不会进入目录。这张表只增不删：服务不再提供某个模型时，它的行会保留下来并标上 `retired`，带着最后一次实测的协议列表——仍点名它的会话因此还能解析（见[已失效模型](#已失效模型)）。服务变更后用[开发](development.zh-CN.md#重新实测线上事实)里描述的探针重新实测即可。
+
+`api` 映射还会点名每种协议自己的 SDK base URL（`/inference/go/openai/…`、`/inference/go/anthropic/…`、`/inference/go/google/…`）。那些是目录给 SDK 的入口；本插件自己从 `baseURL` 推导同样的路径（见[配置](configuration.zh-CN.md#端点布局)），从不读 `api[*].base_url`，因此一行目录记录无法把请求指到别的主机。由 Google 服务的 `gemini-4-argon` 行点名 `generate-content` 与 `interactions`，`recommended_api` 是 `interactions`；本适配器没有 Google 传输层，所以它的行以 responses 开头。该模型在 2026-11-18 的两种布局上都实测走通三种协议，而且官方 Go 文档声明文本模型会被转译到其它 API。若某一行只点名本适配器无法承载的 API 而三种协议又全部被拒，失败信息会点名缺少的传输层，而不只是罗列拒绝。
 
 用 `protocolOverrides` 可以改某个模型的开场协议，该模型的其它协议仍留在后面作为回退：
 
@@ -49,7 +50,7 @@ config:
 - **由服务拒绝。** 调用会按该行最后一次的协议顺序尝试，并以服务自己的 `MODEL_DEPRECATED`（带它点名的继任者）或 `MODEL_UNAVAILABLE` 结束。不会再试别的协议，适配器也不会自己造一个「未知模型」错误——服务给什么答案，就是实际发生了什么。
 - **由发现解除，不由配置解除。** 若之后的 `GET /models` 又列出了这个 id，它的行会自动恢复为在服。改 `models` 或 `modelOverrides` 都解不开这个标记：是否失效是关于服务的事实，不是部署的设置。
 
-有六个已失效 id 给出了迁移目标：
+有六个已失效 id 带着服务在失效时点名的迁移目标：
 
 | 已失效 id | 继任者 |
 |---|---|
@@ -60,17 +61,19 @@ config:
 | `minimax-m2.7` | `minimax-m3.1-flash` |
 | `qwen3.7-max` | `qwen3.8-max` |
 
-其余九个没有继任者：`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-flash`、`grok-4.6`、`minimax-m2.5`、`qwen3.6-plus`、`space-bunny-free`、`longcat-2.5-preview-free`、`omen-alpha`。
+其余十九个没有继任者：`beam-free`、`crouton-alpha-free`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-flash`、`glm-5.2`、`grok-4.6`、`hy3`、`hy4-preview`、`kimi-k2.7-code`、`longcat-2.0`、`longcat-2.5-preview-free`、`minimax-m2.5`、`muse-spark-1.2-contributor`、`muse-spark-1.3-contributor`、`omen-alpha`、`qwen3.6-plus`、`space-bunny-free`、`step-5-preview`。
 
 ## 会训练请求数据的模型
 
-`muse-spark-1.3-contributor` 与 `muse-spark-1.2-contributor` 的 provider 会用请求的 prompt 与补全训练后续模型。中继把它们的准入绑在 **workspace** 设置上，并在请求到达模型之前就拒掉：
+Go 的模型行用 `go.training` 说明它的 provider 是否会用请求的 prompt 与补全训练后续模型。发现会保留这个布尔值，并由它双向决定模型的 `trainingConsent`；内置的 `TRAINING_CONSENT_MODELS` 名单只是行里没有该字段时的兜底（仅配置的部署、不返回 `go` 的网关、version 1 缓存），以及已失效 id 的历史记录。2026-12-26 的公开列表中，`beam-contributor` 与 `iceman-contributor-free` 的 `go.training` 为 `true`。官方 Go 文档说明 Beam Contributor 需要管理员开启 **Allow paid endpoints that train on request data**，Iceman Contributor Free 则以允许使用 prompt 与补全改进模型为交换条件免费提供。已失效的 `muse-spark-1.3-contributor` 与 `muse-spark-1.2-contributor` 保留最后一次已知的门控状态。
+
+被门控的模型所在的 workspace 尚未给出该同意时，中继会在请求到达模型之前拒掉：
 
 ```json
 {"type":"error","error":{"type":"DataPolicyError","message":"This model collects data used to improve its quality and requires explicit opt in: https://opencode.ai/workspace/<workspace>/go"}}
 ```
 
-有些部署会把上游服务的同一条拒绝透传成 `400`，带上 `Account.TrainingNotAllowed` 错误码和「This Go model trains on request data…」这句话；两种写法本插件都认得。在管理员开启 **Allow models that train on request data** 之前，对这些 id 的每一次调用都会失败——在 OpenCode 里也一样。开关在 workspace 的 Go 页面（`https://opencode.ai/workspace` → 该 workspace → Go → Providers）；侧边栏里找不到它的 console 版本，用 `…/settings/privacy` 也能直达。
+有些部署会把上游服务的同一条拒绝透传成 `400`，带上 `Account.TrainingNotAllowed` 错误码和「This Go model trains on request data…」这句话；两种写法本插件都认得。在管理员开启 **Allow paid endpoints that train on request data** 之前，对这些 id 的每一次调用都会失败——在 OpenCode 里也一样。开关在 console 里该 workspace 的 **Settings › Privacy**（`https://opencode.ai/workspace` → 该 workspace → Settings › Privacy）。
 
 适配器对这类拒绝的处理：
 
@@ -94,31 +97,35 @@ config:
 ```json
 {
   "id": "deepseek-v4.1-flash",
-  "name": "DeepSeek V4.1 Flash",
-  "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+  "type": "chat",
+  "name": "DeepSeek V4.1 Flash 1214",
+  "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
   "limit": { "context": 1000000, "output": 384000 },
   "modalities": { "input": ["text", "image/jpeg", "image/png"], "output": ["text"] },
   "capabilities": {
     "tools": { "supported": true },
     "reasoning": { "supported": true, "effort": ["low", "high", "max"] }
   },
-  "api": { "chat-completions": { "base_url": "https://opencode.ai/inference/go/openai/v1" } }
+  "api": { "chat-completions": { "base_url": "https://opencode.ai/inference/go/openai/v1" } },
+  "recommended_api": "chat-completions",
+  "go": { "monthly_usage": { "go": 100, "go-plus": 200, "go-teams": 105 }, "training": false, "zdr": true, "limited_regions": false, "featured": true }
 }
 ```
 
-live 行里的 `created` 是请求时刻，不是模型的发布时间；发布时间由 `release_date` 与 `last_updated` 表达。发现到的行是模型事实的第一来源：`limit` 给出上下文窗口与输出上限（少数模型还有 `limit.input` 这个单次输入上限，本适配器不为它单独建模），`modalities` 给出 provider 的输入列表，`capabilities.reasoning.effort` 给出思考阶梯，`api` 点名首选协议——旁边的 `base_url` 是服务给 SDK 的指针，不是本插件的端点。发现路径把这些行保存进缓存，所以快照之后才发布的模型也能报告自己的数字。
+live 行里的 `created` 是请求时刻，不是模型的发布时间；发布时间由 `release_date` 与 `last_updated` 表达。发现到的行是模型事实的第一来源：`type` 说明模型种类（`chat`、`decision`、`embedding` 等），`limit` 给出上下文窗口与输出上限（少数模型还有 `limit.input` 这个单次输入上限，本适配器不为它单独建模），`modalities` 给出 provider 的输入列表，`capabilities.reasoning.effort` 给出思考阶梯，`api` 与 `recommended_api` 点名首选协议，`go.training` 说明训练门控——`api` 旁边的 `base_url` 是服务给 SDK 的指针，不是本插件的端点。发现路径只把这些 `chat` 行保存进缓存，所以快照之后才发布的模型也能报告自己的数字。decision 模型（System One 或 OpenAI Decisions 端点）与 embedding 模型走各自的 API，不由这个对话适配器提供。
 
-它背后还有一份快照。`lib/model/limits.js` 保存着在 `CAPABILITY_SOURCE` 所记日期（`models.dev/opencode-go@2026-11-08`）从 OpenCode 目录（`models.dev`）实测来的同一组事实。发现没有描述某个模型的时候由它作答——`modelSource: config` 模式下没有写容量的条目、没有网络的部署、只回 id 的网关、或在行里带上这些事实之前写下的缓存文件——因为需要上下文窗口的调用不能等一个第三方 endpoint，而没有外网的部署也得能显示真实上限。每个模型解析出的都是自己的数字：
+它背后还有一份快照。`lib/model/limits.js` 保存着在 `CAPABILITY_SOURCE` 所记日期（`models.dev/opencode-go@2026-12-26`）从 OpenCode 目录（`models.dev`）实测来的同一组事实。发现没有描述某个模型的时候由它作答——`modelSource: config` 模式下没有写容量的条目、没有网络的部署、只回 id 的网关、或在行里带上这些事实之前写下的缓存文件——因为需要上下文窗口的调用不能等一个第三方 endpoint，而没有外网的部署也得能显示真实上限。每个模型解析出的都是自己的数字：
 
 | 模型 | 上下文 | 输出上限 | 模型输入 |
 |---|---|---|---|
 | `deepseek-v4.1-flash` | 1,000,000 | 384,000 | text、image |
 | `gpt-5.6-luna` | 1,050,000 | 128,000 | text、image、pdf |
-| `grok-4.7` | 500,000 | 500,000 | text、image、pdf |
+| `grok-4.7` | 500,000 | 500,000 | text、image |
 | `claude-haiku-5-5` | 1,000,000 | 128,000 | text、image、pdf |
-| `kimi-k2.7-code` | 262,144 | 262,144 | text、image、video |
+| `kimi-k3` | 1,048,576 | 1,048,576 | text、image、video |
 | `mimo-v2.6-pro` | 1,048,576 | 131,072 | text、image、audio、video |
-| `hy3` | 256,000 | 128,000 | text |
+| `minimax-m3.1-flash` | 1,000,000 | 524,288 | text、image、video |
+| `qwen4-max` | 1,000,000 | 262,144 | text、image、video |
 
 两个来源都没描述过的模型——两边之后才发布的那个——会先匹配到**同族**的实测数字（`qwen…`、`glm-…`、`grok-…` 等），最后才退回 `defaultContextWindow`。会公布同一组字段的兼容网关也按同样的方式读取；见[配置](configuration.zh-CN.md#调整目录)。行里的 `capabilities.reasoning.effort` 就是该模型「对外公布的思考阶梯」，见[线协议](wire-protocol.zh-CN.md#推理)。
 

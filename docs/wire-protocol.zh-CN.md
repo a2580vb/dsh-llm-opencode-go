@@ -24,7 +24,7 @@
 
 Messages 端点使用自己的一套请求头：它会以 `AuthError: Missing API key` 拒绝 bearer token。
 
-三个端点都接受 `GET /models` 列出的每一个模型：目录的 `api` 映射点名的只是每个模型的首选入口，不是白名单，2026-11-08 的探测中每个在服 id 的三种协议全部被接受。2026-11-18 又在按协议分路径的布局上对当天在服的全部 32 个 id 复测了一遍，其中包括 `gemini-4-argon`。该映射还会点名每种协议自己的 SDK base URL；本插件自己推导这些路径，不读映射里的 `api[*].base_url`，因此一行目录记录无法把请求指到别的主机。优先级顺序与 `ModelProtocolUnsupported` 时的回退见[模型](models.zh-CN.md#按模型选择协议)。
+三个端点都接受每一个 Go 文本模型：目录的 `api` 映射与 `recommended_api` 点名的只是每个模型的原生首选入口，不是白名单。官方 Go 文档声明 Console 会把每个 Go 文本模型转译到其它 API；2026-11-08 的探测中当时在服的每个 id 都接受了全部三种协议，2026-11-18 又在按协议分路径的布局上对当天在服的全部 32 个 id 复测了一遍，其中包括 `gemini-4-argon`。发现只接纳 `type: "chat"` 的行；decision 与 embedding 模型走各自的 API，不作为对话模型提供。该映射还会点名每种协议自己的 SDK base URL；本插件自己推导这些路径，不读映射里的 `api[*].base_url`，因此一行目录记录无法把请求指到别的主机。优先级顺序与 `ModelProtocolUnsupported` 时的回退见[模型](models.zh-CN.md#按模型选择协议)。
 
 每个请求还会带上：
 
